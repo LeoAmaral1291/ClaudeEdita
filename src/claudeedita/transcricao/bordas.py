@@ -67,3 +67,36 @@ def refinar(transcricao: Transcricao, audio: Path) -> Transcricao:
         observacoes=transcricao.observacoes
         + [f"bordas refinadas por energia: {ajustadas} palavras (limiar {limiar:.0f} dBFS)"],
     )
+
+
+def pontos_de_corte(transcricao: Transcricao, audio: Path, i: int, j: int,
+                    busca: float = 0.25, onda: np.ndarray | None = None) -> tuple[float, float]:
+    """Onde cortar para manter as palavras i..j inteiras.
+
+    Os limites do alinhador são apertados (o som de uma consoante final ou a
+    cauda de uma vogal passa do limite). Por isso o corte NÃO é feito no limite
+    da palavra: procuramos o ponto de MENOR energia (o "vale") entre o limite e
+    a palavra vizinha, até `busca` segundos para fora. Validado com o áudio
+    original na Etapa 1A (retranscrição dos recortes).
+    """
+    db = energia_db(carregar_wav(audio) if onda is None else onda)
+    ps = transcricao.palavras
+    total = len(db) * QUADRO
+
+    def vale(a: float, b: float, preferir_perto_de: float) -> float:
+        ia, ib = int(a / QUADRO), max(int(b / QUADRO), int(a / QUADRO) + 1)
+        trecho = db[ia:ib]
+        if len(trecho) == 0:
+            return preferir_perto_de
+        minimo = trecho.min()
+        # entre pontos quase tão silenciosos quanto o mínimo (3 dB), o mais perto da palavra
+        candidatos = np.flatnonzero(trecho <= minimo + 3) + ia
+        k = min(candidatos, key=lambda c: abs(c * QUADRO - preferir_perto_de))
+        return float(k * QUADRO)
+
+    ini, fim = ps[i].inicio, ps[j].fim
+    antes = ps[i - 1].fim if i > 0 else 0.0
+    depois = ps[j + 1].inicio if j + 1 < len(ps) else total
+    t0 = vale(max(antes, ini - busca), ini, ini)
+    t1 = vale(fim, min(depois, fim + busca), fim)
+    return t0, t1

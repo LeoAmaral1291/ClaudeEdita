@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from claudeedita.transcricao import Transcricao
+from claudeedita.transcricao.base import PROMPT_HESITACOES
 from claudeedita.transcricao.bordas import QUADRO, energia_db, limiar_silencio
 from claudeedita.transcricao.faster_whisper_motor import carregar_wav
 
@@ -100,40 +101,54 @@ def main(pasta: Path) -> None:
 
     def reconhecer(t0: float, t1: float) -> list[str]:
         clip = onda[max(int(t0 * SR), 0):int(t1 * SR)]
+        # Prompt coloquial: senão o próprio reconhecedor omite "né", "pra"... e a
+        # falha seria atribuída ao corte. Vazamentos do prompt são descartados.
         segs, _ = modelo.transcribe(clip, language="pt", beam_size=5, vad_filter=False,
-                                    condition_on_previous_text=False)
+                                    condition_on_previous_text=False,
+                                    initial_prompt=PROMPT_HESITACOES)
         return [n for s in segs for w in s.text.split() if (n := norm(w))]
 
-    testes = [(nome, 0.0) for nome in fontes] + [
-        ("Groq + wav2vec2 + bordas por energia", 0.05),
-        ("Groq + wav2vec2 + bordas por energia", 0.10),
-    ]
+    from claudeedita.transcricao.bordas import pontos_de_corte
+
+    testes = [("Groq (tempos da própria Groq)", 0.0),
+              ("Groq + wav2vec2 + bordas por energia", 0.0),
+              ("Groq + wav2vec2 + bordas por energia", 0.10),
+              ("Groq + wav2vec2 + bordas por energia", "vale")]
+    if "WhisperX turbo (local, completo)" in fontes:
+        testes.append(("WhisperX turbo (local, completo)", "vale"))
     relatorio, falhas = [], []
     for nome, margem in testes:
         fonte = fontes[nome]
         mp = mapear(ref, fonte)
         ps = fonte.palavras
-        r = dict(fonte=nome, margem_ms=int(margem * 1000), frases=0, ini_ok=0, fim_ok=0,
+        r = dict(fonte=nome, margem_ms=margem if margem == "vale" else int(margem * 1000), frases=0, ini_ok=0, fim_ok=0,
                  ini_cortado_acustico=0, fim_cortado_acustico=0, folgas=[])
         for g in grupos:
             if g[0] not in mp or g[-1] not in mp:
                 continue
             i, j = mp[g[0]], mp[g[-1]]
-            ini, fim = ps[i].inicio, ps[j].fim
+            if margem == "vale":
+                ini, fim = pontos_de_corte(fonte, audio, i, j, onda=onda)
+            else:
+                ini, fim = ps[i].inicio - margem, ps[j].fim + margem
             prev_fim = ps[i - 1].fim if i > 0 else -1
             prox_ini = ps[j + 1].inicio if j + 1 < len(ps) else 1e9
-            rec = reconhecer(ini - margem, fim + margem)
+            rec = reconhecer(ini, fim)
             esp_ini, esp_fim = norm(ps[i].texto), norm(ps[j].texto)
             ok_ini = esp_ini in rec[:2]
             ok_fim = esp_fim in rec[-2:]
             ci, cf, fi, ff = acustica(db, limiar, ini, fim, prev_fim, prox_ini)
+            # energia NO ponto de corte: cortar com voz ativa (> limiar + 6 dB) é ruim
+            r.setdefault("corte_em_voz", 0)
+            r["corte_em_voz"] += int(db[int(ini / QUADRO)] > limiar + 6) + int(
+                db[min(int(fim / QUADRO), len(db) - 1)] > limiar + 6)
             r["frases"] += 1
             r["ini_ok"] += ok_ini
             r["fim_ok"] += ok_fim
             r["ini_cortado_acustico"] += ci
             r["fim_cortado_acustico"] += cf
             r["folgas"].append(fi + ff)
-            if margem == 0 and (not ok_ini or not ok_fim or ci or cf):
+            if margem in (0, "vale") and (not ok_ini or not ok_fim or ci or cf):
                 falhas.append(dict(fonte=nome, inicio=round(ini, 2), fim=round(fim, 2),
                                    esperado=" ".join(p.texto for p in ps[i:j + 1]),
                                    reconhecido=" ".join(rec), ini_ok=ok_ini, fim_ok=ok_fim,
@@ -141,9 +156,8 @@ def main(pasta: Path) -> None:
         r["folga_media_ms"] = round(1000 * float(np.mean(r.pop("folgas"))), 0)
         relatorio.append(r)
         print(f"{nome} | margem {r['margem_ms']} ms | {r['frases']} frases | início ok "
-              f"{r['ini_ok']}/{r['frases']} | fim ok {r['fim_ok']}/{r['frases']} | voz fora do "
-              f"corte: início {r['ini_cortado_acustico']}, fim {r['fim_cortado_acustico']} | "
-              f"folga média {r['folga_media_ms']:.0f} ms", flush=True)
+              f"{r['ini_ok']}/{r['frases']} | fim ok {r['fim_ok']}/{r['frases']} | cortes em voz "
+              f"ativa {r.get('corte_em_voz', 0)}/{2 * r['frases']}", flush=True)
     (pasta / "saida" / "validacao_tempos.json").write_text(
         json.dumps(dict(resumo=relatorio, falhas=falhas), ensure_ascii=False, indent=1),
         encoding="utf-8")
