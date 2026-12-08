@@ -44,8 +44,10 @@ class Janela:
         self.fila: queue.Queue = queue.Queue()
         self.instalacao: Instalacao | None = None
         raiz.title("ClaudeEdita — Instalador")
-        raiz.geometry("740x700")
-        raiz.minsize(660, 620)
+        # cabe em telas baixas (ex.: notebook 1366x768): desconta a barra de tarefas
+        altura = max(560, min(700, raiz.winfo_screenheight() - 110))
+        raiz.geometry(f"740x{altura}+{max(0, (raiz.winfo_screenwidth() - 740) // 2)}+10")
+        raiz.minsize(660, 560)
         estilo = ttk.Style(raiz)
         estilo.configure("Grande.TButton", font=("Segoe UI", 13, "bold"), padding=10)
         self.quadro = ttk.Frame(raiz, padding=18)

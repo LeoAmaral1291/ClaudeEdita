@@ -106,10 +106,11 @@ def main() -> None:
             pass
     raiz = tk.Tk()
     RAIZ_TK.append(raiz)
-    raiz.geometry("740x700+40+40" if sys.platform == "win32" else "740x700+0+0")
     tmp = SAIDA / "pasta_demo"
     j = janela.Janela(raiz, lambda pasta, chave: passos.Contexto(
         pasta=tmp, pasta_versao=tmp, uv=Path("uv"), chave_groq=chave), LISTA)
+    if sys.platform != "win32":  # no Windows vale o tamanho que a janela escolhe pela tela
+        raiz.geometry("740x700+0+0")
     j.var_pasta.set(str(Path("D:/ClaudeEdita")) if sys.platform == "win32" else str(tmp))
     roteiro = [
         (2500, lambda: capturar("1_inicio.png")),
