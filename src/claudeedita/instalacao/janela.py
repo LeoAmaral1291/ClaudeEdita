@@ -44,8 +44,8 @@ class Janela:
         self.fila: queue.Queue = queue.Queue()
         self.instalacao: Instalacao | None = None
         raiz.title("ClaudeEdita — Instalador")
-        raiz.geometry("720x640")
-        raiz.minsize(640, 560)
+        raiz.geometry("740x700")
+        raiz.minsize(660, 620)
         estilo = ttk.Style(raiz)
         estilo.configure("Grande.TButton", font=("Segoe UI", 13, "bold"), padding=10)
         self.quadro = ttk.Frame(raiz, padding=18)
@@ -152,10 +152,16 @@ class Janela:
         ttk.Label(q, text="Instalando o ClaudeEdita", font=("Segoe UI", 16, "bold")).pack(
             anchor="w")
         ttk.Label(q, text=str(pasta), foreground="#555").pack(anchor="w", pady=(0, 10))
+        # botões e mensagem de erro presos EMBAIXO (empacotados antes dos passos):
+        # ficam sempre visíveis, mesmo com mensagem longa ou tela pequena
+        botoes = ttk.Frame(q)
+        botoes.pack(side="bottom", fill="x", pady=(10, 0))
+        self.erro = tk.Label(q, text="", fg=CORES[ERRO], wraplength=660, justify="left")
+        self.erro.pack(side="bottom", anchor="w", pady=(10, 0))
         self.linhas = []
         for i, (titulo, _) in enumerate(self.lista_passos):
             f = ttk.Frame(q)
-            f.pack(fill="x", pady=3)
+            f.pack(fill="x", pady=2)
             icone = tk.Label(f, text=ICONES[PENDENTE], fg=CORES[PENDENTE], width=2,
                              font=("Segoe UI", 13))
             icone.grid(row=0, column=0, rowspan=2, sticky="n")
@@ -167,10 +173,6 @@ class Janela:
             detalhe.grid(row=1, column=1, columnspan=2, sticky="w")
             f.columnconfigure(1, weight=1)
             self.linhas.append((icone, barra, detalhe))
-        self.erro = tk.Label(q, text="", fg=CORES[ERRO], wraplength=660, justify="left")
-        self.erro.pack(anchor="w", pady=(10, 0))
-        botoes = ttk.Frame(q)
-        botoes.pack(fill="x", pady=(10, 0))
         self.btn_repetir = ttk.Button(botoes, text="Tentar de novo", command=self._repetir)
         self.btn_copiar = ttk.Button(botoes, text="Copiar relatório de erro",
                                      command=self._copiar_relatorio)

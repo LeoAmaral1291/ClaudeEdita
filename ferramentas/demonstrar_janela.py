@@ -86,12 +86,12 @@ def capturar(nome: str) -> None:
         from PIL import ImageGrab
 
         r = RAIZ_TK[0]
-        r.update()
+        r.update_idletasks()  # só redesenha; não roda os próximos passos do roteiro
         x, y, w, h = r.winfo_rootx(), r.winfo_rooty(), r.winfo_width(), r.winfo_height()
         ImageGrab.grab(bbox=(max(x - 10, 0), max(y - 40, 0), x + w + 10, y + h + 10),
                        all_screens=True).save(SAIDA / nome)
         return
-    subprocess.run(["import", "-window", "root", "-crop", "740x700+0+0", str(SAIDA / nome)],
+    subprocess.run(["import", "-window", "root", "-crop", "760x740+0+0", str(SAIDA / nome)],
                    check=False)
 
 
@@ -106,19 +106,19 @@ def main() -> None:
             pass
     raiz = tk.Tk()
     RAIZ_TK.append(raiz)
-    raiz.geometry("720x660+40+40" if sys.platform == "win32" else "720x660+0+0")
+    raiz.geometry("740x700+40+40" if sys.platform == "win32" else "740x700+0+0")
     tmp = SAIDA / "pasta_demo"
     j = janela.Janela(raiz, lambda pasta, chave: passos.Contexto(
         pasta=tmp, pasta_versao=tmp, uv=Path("uv"), chave_groq=chave), LISTA)
     j.var_pasta.set(str(Path("D:/ClaudeEdita")) if sys.platform == "win32" else str(tmp))
     roteiro = [
-        (1500, lambda: capturar("1_inicio.png")),
-        (1600, j._iniciar),
-        (4200, lambda: capturar("2_progresso.png")),
-        (6500, lambda: capturar("3_erro.png")),
-        (6700, j._repetir),
-        (13500, lambda: capturar("4_concluido.png")),
-        (14000, raiz.destroy),
+        (2500, lambda: capturar("1_inicio.png")),
+        (3600, j._iniciar),
+        (6200, lambda: capturar("2_progresso.png")),
+        (8500, lambda: capturar("3_erro.png")),
+        (8700, j._repetir),
+        (15500, lambda: capturar("4_concluido.png")),
+        (16000, raiz.destroy),
     ]
     for ms, acao in roteiro:
         raiz.after(ms, acao)
