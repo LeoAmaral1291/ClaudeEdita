@@ -35,6 +35,7 @@ class Resultado:
     apagados: list[str] = field(default_factory=list)
     mantidos: list[str] = field(default_factory=list)  # com o motivo
     chave_apagada: bool = False
+    plugin: str = ""
 
 
 def parece_instalacao(inst: Path) -> bool:
@@ -75,12 +76,21 @@ def _apagar(alvo: Path) -> None:
 
 
 def executar(inst: Path, remover_modelos: bool = False, remover_chave: bool = False,
-             incluir_programa: bool = False, apagar_chave=None) -> Resultado:
+             incluir_programa: bool = False, apagar_chave=None,
+             remover_plugin=None) -> Resultado:
     inst = Path(inst)
     if not parece_instalacao(inst):
         raise ErroDesinstalacao(f"{inst} não parece uma instalação do ClaudeEdita; nada "
                                 "foi apagado.")
     res = Resultado()
+    if remover_plugin is None:
+        from . import plugin
+
+        remover_plugin = plugin.remover
+    try:  # o plugin some do Claude Code antes dos arquivos
+        res.plugin = remover_plugin().mensagem
+    except Exception as e:
+        res.plugin = f"plugin do Claude Code não removido: {e}"
     for alvo in planejar(inst, remover_modelos, incluir_programa):
         videos = [] if alvo.is_symlink() else videos_em(alvo)
         if videos:

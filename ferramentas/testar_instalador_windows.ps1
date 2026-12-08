@@ -17,6 +17,13 @@ $prog = Join-Path $Pasta "programa"
 function CE { & $cmd @args | Out-Host; return $LASTEXITCODE }
 function Atual { (Get-Content (Join-Path $prog "atual.txt") -Raw).Trim() }
 
+# o que existe fora da pasta ANTES de instalar (para provar que nada novo aparece lá)
+$fora = @($env:USERPROFILE, $env:APPDATA, $env:LOCALAPPDATA, $env:TEMP)
+function Retrato { $fora | ForEach-Object { Get-ChildItem -Force $_ -ErrorAction SilentlyContinue | ForEach-Object FullName } }
+$antes = @(Retrato)
+$claude = Get-Command claude -ErrorAction SilentlyContinue
+Write-Host "Claude Code: $(if ($claude) { $claude.Source } else { 'não instalado' })"
+
 Etapa "Instalação silenciosa (variante CPU: o computador do CI não tem placa NVIDIA)"
 $drive = (Split-Path $Pasta -Qualifier)
 $livre = [math]::Round((Get-PSDrive $drive.TrimEnd(':')).Free / 1GB, 1)
@@ -49,6 +56,51 @@ Conferir (-not (Test-Path "$env:USERPROFILE\.cache\huggingface")) "nada baixado 
 Etapa "Lançador e diagnóstico"
 Conferir ((CE diagnostico --rapido) -eq 0) "claudeedita.cmd diagnostico --rapido"
 CE versoes | Out-Null
+
+Etapa "Plugin do Claude Code (configuração isolada em $env:CLAUDE_CONFIG_DIR)"
+$plug = Join-Path $prog "plugin"
+Conferir (Test-Path (Join-Path $plug "commands\transcrever.md")) "plugin gerado dentro da pasta"
+if ($claude) {
+    $lista = & claude plugin list 2>&1 | Out-String
+    Write-Host $lista
+    Conferir ($lista -match "claudeedita@claudeedita-local") "instalador registrou o plugin no Claude Code"
+    $det = & claude plugin details claudeedita@claudeedita-local 2>&1 | Out-String
+    Write-Host $det
+    Conferir (($det -match "diagnostico") -and ($det -match "transcrever")) "Claude Code vê os 2 comandos"
+    & claude plugin validate --strict $plug | Out-Host
+    Conferir ($LASTEXITCODE -eq 0) "plugin válido (validate --strict)"
+} else { Falha "Claude Code não instalado no CI" }
+$mdTxt = Get-Content (Join-Path $plug "commands\diagnostico.md") -Raw -Encoding utf8
+Conferir ($mdTxt.Contains(('"' + $cmd.Replace('\', '/') + '"'))) "comando aponta para o lançador desta instalação"
+
+Etapa "Git Bash executa o lançador do jeito que o comando do plugin manda"
+$bash = "C:\Program Files\Git\bin\bash.exe"
+$sh = Join-Path $env:RUNNER_TEMP "lancar.sh"
+[IO.File]::WriteAllText($sh, "`"$($cmd.Replace('\', '/'))`" versoes`n", (New-Object Text.UTF8Encoding $false))
+$saidaBash = & $bash $sh 2>&1 | Out-String
+Write-Host $saidaBash
+Conferir (($LASTEXITCODE -eq 0) -and ($saidaBash -match [regex]::Escape((Atual)))) "Git Bash rodou claudeedita.cmd (caminho com espaço e acento)"
+
+Etapa "Transcrição de um vídeo (o que /claudeedita:transcrever executa)"
+$video = Join-Path $env:RUNNER_TEMP "Vídeo de teste.mp4"
+$ffexe = Join-Path $prog "ffmpeg\ffmpeg.exe"
+& $ffexe -v error -y -f lavfi -i "color=c=gray:s=1280x720:r=30" -i (Join-Path $Pasta "registros\audio-teste.wav") -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac $video
+$hashAntes = (Get-FileHash $video).Hash
+Conferir ((CE transcrever $video --motor local-large --sem-alinhar) -eq 0) "transcrever (motor local, sem chave da Groq)"
+$txt = Get-ChildItem (Join-Path $Pasta "Projetos") -Recurse -Filter transcricao.txt | Select-Object -First 1
+Conferir ($null -ne $txt) "transcricao.txt criado dentro de Projetos"
+if ($txt) {
+    $conteudo = Get-Content $txt.FullName -Raw -Encoding utf8
+    Write-Host $conteudo
+    Conferir ($conteudo -match "\[00:0\d\] \S") "texto com tempos"
+    Conferir (Test-Path (Join-Path $txt.DirectoryName "transcricao.json")) "transcricao.json ao lado"
+}
+Conferir ((Get-FileHash $video).Hash -eq $hashAntes) "vídeo original intacto"
+
+Etapa "Nada novo fora da pasta escolhida"
+$novos = @(Retrato | Where-Object { $antes -notcontains $_ })
+$novos | ForEach-Object { Write-Host "  novo: $_" }
+Conferir ($novos.Count -eq 0) "nenhum arquivo ou pasta novo em USERPROFILE, APPDATA, LOCALAPPDATA e TEMP"
 
 Etapa "Atualização para 0.1.1"
 $zip1 = Join-Path $Dist "claudeedita-0.1.1.zip"
@@ -119,6 +171,11 @@ Conferir (-not (Test-Path $menu)) "atalhos removidos"
 $cred = & cmdkey /list | Select-String "ClaudeEdita"
 Conferir ($null -ne $cred) "chave da Groq preservada no Gerenciador de Credenciais"
 & cmdkey /delete:"GROQ_API_KEY@ClaudeEdita" | Out-Null
+if ($claude) {
+    $lista = & claude plugin list 2>&1 | Out-String
+    Conferir ($lista -notmatch "claudeedita@claudeedita-local") "plugin removido do Claude Code"
+    Conferir (-not (Test-Path (Join-Path $env:CLAUDE_CONFIG_DIR "plugins\cache\claudeedita-local"))) "cópia do plugin no Claude Code apagada"
+}
 
 Write-Host ""
 if ($falhas) { Write-Host "$falhas FALHA(S)"; exit 1 }

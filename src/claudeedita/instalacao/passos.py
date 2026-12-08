@@ -264,17 +264,38 @@ def p_groq(ctx: Contexto, prog: Progresso) -> str:
     return "Chave válida, guardada no Gerenciador de Credenciais do Windows"
 
 
+def versao_do_codigo(pasta_versao: Path) -> str:
+    import tomllib
+
+    try:
+        dados = tomllib.loads((pasta_versao / "pyproject.toml").read_text(encoding="utf-8"))
+        return dados["project"]["version"]
+    except (OSError, KeyError, ValueError):
+        return pasta_versao.name
+
+
+def instalado(ctx: Contexto) -> bool:
+    """O código roda de <pasta>/programa/versoes/<versão> (não do repositório)."""
+    from . import versoes
+
+    return ctx.pasta_versao.resolve().parent == versoes.pasta_versoes(ctx.pasta.resolve())
+
+
 def p_claude_code(ctx: Contexto, prog: Progresso) -> str:
-    exe = shutil.which("claude")
+    from . import plugin
+
+    exe = plugin.localizar_claude()
     if not exe:
         raise Aviso("Claude Code não encontrado neste computador. Instale o Claude Code e "
                     "abra o atalho 'ClaudeEdita – Instalador' para concluir.")
-    try:
-        versao = subprocess.run([exe, "--version"], capture_output=True, text=True,
-                                timeout=30).stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
-        versao = "versão desconhecida"
-    return f"Claude Code encontrado ({versao}); o plugin é registrado no bloco M5"
+    if not instalado(ctx):  # desenvolvimento: não mexe no Claude Code de quem programa
+        return "Claude Code encontrado (o plugin só é registrado no editor instalado)"
+    prog(None, "registrando o plugin no Claude Code...")
+    res = plugin.registrar(ctx.pasta, versao_do_codigo(ctx.pasta_versao), exe)
+    if not res.ok:
+        raise Aviso(f"{res.mensagem} Abra o atalho 'ClaudeEdita – Instalador' para tentar "
+                    "de novo.")
+    return res.mensagem
 
 
 def p_teste_final(ctx: Contexto, prog: Progresso) -> str:
@@ -386,8 +407,10 @@ class Instalacao:
         for i in sorted(self.avisos):
             titulo, func = self.passos[i]
             if func is p_claude_code or titulo == "Ligando ao Claude Code":
-                linhas.append("• Falta o Claude Code: o editor ainda NÃO pode ser usado pelo "
-                              "Claude. Instale o Claude Code e abra o atalho 'ClaudeEdita – "
+                linhas.append("• Falta ligar ao Claude Code: o editor ainda NÃO pode ser usado "
+                              "pelo Claude. " + (
+                                  "Instale o Claude Code e abra" if "não encontrado"
+                                  in self.avisos[i] else "Abra") + " o atalho 'ClaudeEdita – "
                               "Instalador' para concluir (o que já foi baixado é aproveitado).")
             else:
                 linhas.append(f"• {self.passos[i][0]}: veja o aviso em amarelo acima.")

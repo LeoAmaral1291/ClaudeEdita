@@ -8,6 +8,7 @@
     claudeedita voltar-versao                            # volta para a versão anterior
     claudeedita versoes                                  # versões instaladas
     claudeedita desinstalar [--modelos] [--chave-groq]   # usado pelo desinstalador
+    claudeedita registrar-plugin                         # liga ao Claude Code
 """
 
 from __future__ import annotations
@@ -37,12 +38,23 @@ def cmd_motores(_args) -> int:
     return 0
 
 
+def texto_com_tempos(t) -> str:
+    """Uma linha por segmento, '[mm:ss] texto', com o texto exatamente como transcrito."""
+    linhas = [f"Motor: {t.motor} | duração: {t.duracao_audio:.0f} s | idioma: {t.idioma}", ""]
+    for s in t.segmentos:
+        m, seg = divmod(int(s.inicio), 60)
+        linhas.append(f"[{m:02d}:{seg:02d}] {s.texto.strip()}")
+    return "\n".join(linhas) + "\n"
+
+
 def cmd_transcrever(args) -> int:
     p = _projeto(args)
     motores = "auto" if args.motor == "auto" else args.motor.split(",")
     t = transcricao.transcrever(p.audio, motores, alinhar=not args.sem_alinhar)
     destino = p.caminho_seguro("trabalho/transcricao.json")
     t.salvar(destino)
+    p.caminho_seguro("trabalho/transcricao.txt").write_text(texto_com_tempos(t),
+                                                           encoding="utf-8")
     p.conferir_original()
     print(f"Motor usado: {t.motor} ({t.tempo_processamento:.0f} s)\nSalvo em: {destino}")
     return 0
@@ -132,12 +144,27 @@ def cmd_desinstalar(args) -> int:
     except desinstalacao.ErroDesinstalacao as e:
         print(f"FALHA {e}")
         return 1
+    if res.plugin:
+        print(res.plugin)
     print("Apagados: " + (", ".join(res.apagados) or "nada"))
     for m in res.mantidos:
         print(f"Mantido: {m}")
     if args.chave_groq:
         print("Chave da Groq " + ("apagada" if res.chave_apagada else "não encontrada"))
     return 0
+
+
+def cmd_registrar_plugin(_args) -> int:
+    from .instalacao import plugin, versoes
+
+    inst = _pasta_inst()
+    v = versoes.em_uso(inst)
+    if not v:
+        print("FALHA nenhuma versão completa instalada")
+        return 1
+    res = plugin.registrar(inst, v)
+    print(("OK " if res.ok else "FALHA ") + res.mensagem)
+    return 0 if res.ok else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -170,6 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     u.add_argument("--modelos", action="store_true", help="apaga também os modelos")
     u.add_argument("--chave-groq", action="store_true", help="apaga também a chave da Groq")
     u.set_defaults(f=cmd_desinstalar)
+    sub.add_parser("registrar-plugin").set_defaults(f=cmd_registrar_plugin)
     args = ap.parse_args(argv)
     return args.f(args)
 

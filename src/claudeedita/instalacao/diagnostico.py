@@ -31,6 +31,17 @@ def executar(rapido: bool = False, testar_gpu: bool = False) -> int:
         _linha("AVISO", "editor não instalado por instalador (modo desenvolvimento)")
     else:
         _linha("OK", f"pasta de instalação: {pasta}")
+        from . import plugin, versoes
+
+        uso, ant = versoes.em_uso(pasta), versoes.anterior(pasta)
+        if uso:
+            _linha("OK", f"versão em uso: {uso}" + (f" (anterior: {ant})" if ant else ""))
+        elif versoes.listar(pasta):
+            falha("nenhuma versão completa (abra o atalho 'ClaudeEdita – Instalador')")
+        pl = plugin.pasta_plugin(pasta) / ".claude-plugin" / "plugin.json"
+        _linha("OK" if pl.is_file() else "AVISO",
+               "plugin do Claude Code gerado" if pl.is_file()
+               else "plugin do Claude Code ainda não registrado (rode registrar-plugin)")
     cfg = config.carregar()
     _linha("OK" if cfg else "AVISO",
            f"configuração: dispositivo={cfg.get('dispositivo', 'automático')}, "

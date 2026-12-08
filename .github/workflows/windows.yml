@@ -148,8 +148,16 @@ jobs:
         with:
           name: instalador-windows
           path: dist/*
-      - name: Teste de ponta a ponta (instalar, atualizar, interromper, voltar, desinstalar)
+      - name: Claude Code (para o instalador registrar o plugin)
         shell: pwsh
+        run: |
+          npm install -g @anthropic-ai/claude-code --no-fund --no-audit
+          claude --version
+      - name: Teste de ponta a ponta (instalar, plugin, transcrever, atualizar, interromper, voltar, desinstalar)
+        shell: pwsh
+        env:
+          # o Claude Code do teste usa uma configuração separada, nunca a do usuário do runner
+          CLAUDE_CONFIG_DIR: ${{ runner.temp }}\claude-config
         run: pwsh -File ferramentas/testar_instalador_windows.ps1 -Instalador "dist\INSTALAR EDITOR.exe" -Dist dist-teste -Pasta "C:\Teste Instalação\Edição Ação"
       - uses: actions/upload-artifact@v4
         if: always()

@@ -283,8 +283,26 @@ def instalar_pacote(inst: Path, pacote: Path, *, sha_esperado: str | None = None
             raise
         config.salvar({**config.carregar(inst), "variante": variante}, inst)
         versoes.limpar(inst)
+        atualizar_plugin(inst, nova, avisar)
         avisar(f"Pronto: versão {nova} em uso. Para voltar, use 'Voltar versão anterior'.")
         return nova
+
+
+def atualizar_plugin(inst: Path, versao: str, avisar: Callable[[str], None] = print) -> None:
+    """Regera e re-registra o plugin do Claude Code (se o Claude Code existir).
+    Uma falha aqui não desfaz a atualização: o editor já está funcionando."""
+    from . import plugin
+
+    if not plugin.localizar_claude():
+        return
+    try:
+        res = plugin.registrar(inst, versao)
+    except Exception as e:  # nunca derruba uma atualização já concluída
+        log.exception("plugin não atualizado")
+        res = plugin.Resultado(False, str(e))
+    if not res.ok:
+        avisar(f"Atenção: o plugin do Claude Code não foi atualizado ({res.mensagem}). "
+               "Rode 'claudeedita.cmd registrar-plugin' ou o atalho 'ClaudeEdita – Instalador'.")
 
 
 def instalar_componentes(inst: Path, pasta_versao: Path) -> None:

@@ -27,6 +27,12 @@ def variaveis(pasta_inst: Path) -> dict[str, str]:
         "UV_NO_PROGRESS": "1",
         "HF_HOME": str(pasta_inst / "dados" / "hf"),  # nada de cache no C:
         "TORCH_HOME": str(pasta_inst / "dados" / "torch"),
+        # temporários e caches genéricos também dentro da pasta (nada em %TEMP% ou ~)
+        "TEMP": str(pasta_inst / "dados" / "temp"),
+        "TMP": str(pasta_inst / "dados" / "temp"),
+        "TMPDIR": str(pasta_inst / "dados" / "temp"),
+        "XDG_CACHE_HOME": str(pasta_inst / "dados" / "cache"),
+        "MPLCONFIGDIR": str(pasta_inst / "dados" / "matplotlib"),
         "CLAUDEEDITA_DADOS": str(pasta_inst),
     }
 
@@ -47,5 +53,6 @@ def ambiente_processo(pasta_inst: Path) -> dict[str, str]:
     (só deste processo; o PATH do Windows não é alterado)."""
     env = dict(os.environ)
     env.update(variaveis(pasta_inst))
+    (pasta_inst / "dados" / "temp").mkdir(parents=True, exist_ok=True)
     env["PATH"] = str(pasta_ffmpeg(pasta_inst)) + os.pathsep + env.get("PATH", "")
     return env
