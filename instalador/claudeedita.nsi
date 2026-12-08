@@ -190,6 +190,9 @@ Section "Uninstall"
     DetailPrint "Aviso: parte dos arquivos de dados ficou na pasta (código $0)."
   ${EndIf}
 
+  ; temporários do próprio processo que desinstalou (só podem sair depois que ele termina)
+  RMDir "$INSTDIR\dados\temp" ; só se estiver vazia
+  RMDir "$INSTDIR\dados" ; só se estiver vazia
   RMDir /r "$INSTDIR\programa"
   Delete "$INSTDIR\claudeedita.cmd"
   Delete "$INSTDIR\${DESINSTALADOR}"

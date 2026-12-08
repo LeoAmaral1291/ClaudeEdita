@@ -351,3 +351,11 @@ def test_claude_code_chamado_com_temporarios_dentro_da_pasta(tmp_path, monkeypat
 def test_preparar_mantem_temporarios_do_uv_na_pasta():
     t = (RAIZ / "instalador/preparar.cmd").read_bytes().decode("ascii")
     assert t.index('set "TEMP=%CE_RAIZ%\\dados\\temp"') < t.index("uv.exe\" python install")
+
+
+def test_desinstalador_tira_a_pasta_temp_vazia_que_o_processo_deixou():
+    """Achado no CI: dados\\temp (TEMP do próprio processo) ficava vazia na pasta."""
+    t = (RAIZ / "instalador/claudeedita.nsi").read_text(encoding="utf-8")
+    fim = t.index('desinstalar$OPCOES')
+    assert t.index('RMDir "$INSTDIR\\dados\\temp" ; só se estiver vazia') > fim
+    assert 'RMDir /r "$INSTDIR\\dados' not in t  # nunca recursivo fora da lista fixa
