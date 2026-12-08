@@ -198,9 +198,14 @@ def test_ffmpeg_baixado_conferido_e_extraido(tmp_path):
     assert (dest / "ffmpeg.exe").read_bytes() == b"FF" and not (dest / "x.html").exists()
 
 
-def test_sem_ffmpeg_no_manifesto_e_aviso(tmp_path):
-    with pytest.raises(passos.Aviso, match="M4"):
-        passos.p_ffmpeg(ctx_teste(tmp_path, manifesto=Manifesto(1, (), ())), lambda *a: None)
+def test_sem_ffmpeg_no_manifesto_usa_o_do_sistema_ou_avisa(tmp_path, monkeypatch):
+    # o FFmpeg fixado no manifesto é só para Windows (M4); fora dele, o do sistema
+    ctx = ctx_teste(tmp_path, manifesto=Manifesto(1, (), ()))
+    monkeypatch.setattr(passos.shutil, "which", lambda n: f"/usr/bin/{n}")
+    assert "sistema" in passos.p_ffmpeg(ctx, lambda *a: None)
+    monkeypatch.setattr(passos.shutil, "which", lambda n: None)
+    with pytest.raises(passos.Aviso, match="FFmpeg não encontrado"):
+        passos.p_ffmpeg(ctx, lambda *a: None)
 
 
 # ---------- passo 5: modelos ----------

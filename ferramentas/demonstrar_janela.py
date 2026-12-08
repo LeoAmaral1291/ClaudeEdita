@@ -2,6 +2,7 @@
 
 Uso (Linux, tela virtual):  xvfb-run -s "-screen 0 1280x900x24" \
     python ferramentas/demonstrar_janela.py PASTA_DAS_CAPTURAS
+Uso (Windows, ex.: no CI):  uv run --with pillow python ferramentas/demonstrar_janela.py PASTA
 Tira capturas da tela inicial, do progresso, de um erro e do fim.
 """
 
@@ -77,15 +78,35 @@ LISTA = [
 ]
 
 
+RAIZ_TK: list = []
+
+
 def capturar(nome: str) -> None:
+    if sys.platform == "win32":  # captura a janela de verdade (barra de título inclusive)
+        from PIL import ImageGrab
+
+        r = RAIZ_TK[0]
+        r.update()
+        x, y, w, h = r.winfo_rootx(), r.winfo_rooty(), r.winfo_width(), r.winfo_height()
+        ImageGrab.grab(bbox=(max(x - 10, 0), max(y - 40, 0), x + w + 10, y + h + 10),
+                       all_screens=True).save(SAIDA / nome)
+        return
     subprocess.run(["import", "-window", "root", "-crop", "740x700+0+0", str(SAIDA / nome)],
                    check=False)
 
 
 def main() -> None:
     SAIDA.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":  # coordenadas em pixels reais, mesmo com escala de tela
+        import ctypes
+
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        except (AttributeError, OSError):
+            pass
     raiz = tk.Tk()
-    raiz.geometry("720x660+0+0")
+    RAIZ_TK.append(raiz)
+    raiz.geometry("720x660+40+40" if sys.platform == "win32" else "720x660+0+0")
     tmp = SAIDA / "pasta_demo"
     j = janela.Janela(raiz, lambda pasta, chave: passos.Contexto(
         pasta=tmp, pasta_versao=tmp, uv=Path("uv"), chave_groq=chave), LISTA)

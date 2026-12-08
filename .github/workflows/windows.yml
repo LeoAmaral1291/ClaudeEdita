@@ -1,0 +1,183 @@
+name: Windows — instalador e testes
+on:
+  push:
+    branches: ["claude/**", "main"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSAO: "0.11.32"
+  # SHA-256 oficial (uv-x86_64-pc-windows-msvc.zip.sha256 da Astral = digest do GitHub);
+  # reconferido a cada execução no job conferir-fontes.
+  UV_SHA256: "acfde570451cfdb8689fa159a138ee805ba4e241c466432750302c86254b0984"
+  PYTHONUTF8: "1"
+
+jobs:
+  conferir-fontes:
+    name: FFmpeg e uv contra as fontes oficiais
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 ferramentas/conferir_fontes.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  testes:
+    name: Testes no Windows (1A + 1B)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: uv fixado e conferido
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/astral-sh/uv/releases/download/$env:UV_VERSAO/uv-x86_64-pc-windows-msvc.zip" -OutFile uv.zip
+          $h = (Get-FileHash uv.zip -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne $env:UV_SHA256) { throw "uv não confere: $h" }
+          Expand-Archive uv.zip "$env:RUNNER_TEMP\uv"
+          "$env:RUNNER_TEMP\uv" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: FFmpeg fixado (do manifesto) para os testes da 1A
+        shell: pwsh
+        run: |
+          $f = (uv run --no-project --python 3.12 python -c "import tomllib,json;d=tomllib.load(open('src/claudeedita/instalacao/componentes.toml','rb'));print(json.dumps([a for a in d['arquivo'] if a['nome']=='ffmpeg'][0]))") | ConvertFrom-Json
+          Invoke-WebRequest $f.url -OutFile ff.zip
+          $h = (Get-FileHash ff.zip -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne $f.sha256) { throw "FFmpeg não confere: $h" }
+          Expand-Archive ff.zip "$env:RUNNER_TEMP\ff"
+          (Get-ChildItem "$env:RUNNER_TEMP\ff" -Recurse -Filter ffmpeg.exe).DirectoryName | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - run: uv sync --locked --python 3.12 --extra whisperx --extra cpu
+      - run: uv run pytest -q -rs
+
+  cuda-dlls:
+    name: Bibliotecas CUDA num Windows limpo (cu126)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: uv fixado e conferido
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/astral-sh/uv/releases/download/$env:UV_VERSAO/uv-x86_64-pc-windows-msvc.zip" -OutFile uv.zip
+          $h = (Get-FileHash uv.zip -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne $env:UV_SHA256) { throw "uv não confere: $h" }
+          Expand-Archive uv.zip "$env:RUNNER_TEMP\uv"
+          "$env:RUNNER_TEMP\uv" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - run: uv sync --locked --no-dev --python 3.12 --extra whisperx --extra cu126
+      - run: uv run --no-sync python ferramentas/testar_dlls_cuda.py
+
+  janela:
+    name: Janela no Windows de verdade (capturas)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: uv fixado e conferido
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/astral-sh/uv/releases/download/$env:UV_VERSAO/uv-x86_64-pc-windows-msvc.zip" -OutFile uv.zip
+          $h = (Get-FileHash uv.zip -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne $env:UV_SHA256) { throw "uv não confere: $h" }
+          Expand-Archive uv.zip "$env:RUNNER_TEMP\uv"
+          "$env:RUNNER_TEMP\uv" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - run: uv sync --locked --no-dev --python 3.12
+      - run: uv run --no-sync --with pillow python ferramentas/demonstrar_janela.py capturas
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capturas-janela-windows
+          path: capturas/*.png
+          if-no-files-found: error
+
+  instalador:
+    name: Gerar INSTALAR EDITOR.exe e testar de ponta a ponta
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: uv fixado e conferido
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/astral-sh/uv/releases/download/$env:UV_VERSAO/uv-x86_64-pc-windows-msvc.zip" -OutFile uv.zip
+          $h = (Get-FileHash uv.zip -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne $env:UV_SHA256) { throw "uv não confere: $h" }
+          Expand-Archive uv.zip "$env:RUNNER_TEMP\uv"
+          "$env:RUNNER_TEMP\uv" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Pacotes da versão (e versões de teste para atualização)
+        id: pacote
+        shell: pwsh
+        run: |
+          $c = "instalador\construcao"
+          New-Item -ItemType Directory -Force $c | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\uv\uv.exe", instalador\claudeedita.cmd, instalador\preparar.cmd $c
+          $s = uv run --no-project --python 3.12 python ferramentas/empacotar.py --saida dist --pasta "$c\pacote"
+          $s
+          $v = ($s | Select-String "versao=(.*)").Matches[0].Groups[1].Value
+          "versao=$v" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
+          New-Item -ItemType Directory -Force dist-teste | Out-Null
+          foreach ($t in "0.1.1", "0.1.2", "0.1.3") {
+            uv run --no-project --python 3.12 python ferramentas/empacotar.py --saida dist-teste --versao $t
+          }
+      - name: NSIS
+        shell: pwsh
+        run: |
+          $m = Get-Command makensis -ErrorAction SilentlyContinue
+          if (-not $m) {
+            choco install nsis -y --no-progress | Out-Null
+            "C:\Program Files (x86)\NSIS" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          }
+      - name: Gerar INSTALAR EDITOR.exe
+        shell: pwsh
+        run: |
+          makensis -V3 "/DVERSAO=${{ steps.pacote.outputs.versao }}" "/DCONSTRUCAO=$PWD\instalador\construcao" instalador\claudeedita.nsi
+          Move-Item "instalador\INSTALAR EDITOR.exe" "dist\INSTALAR EDITOR.exe"
+          Push-Location dist
+          Get-ChildItem -File | Where-Object Name -ne SHA256SUMS | ForEach-Object {
+            "$((Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Set-Content -Encoding ascii SHA256SUMS
+          Get-Content SHA256SUMS
+          Pop-Location
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador-windows
+          path: dist/*
+      - name: Teste de ponta a ponta (instalar, atualizar, interromper, voltar, desinstalar)
+        shell: pwsh
+        run: pwsh -File ferramentas/testar_instalador_windows.ps1 -Instalador "dist\INSTALAR EDITOR.exe" -Dist dist-teste -Pasta "C:\Teste Instalação\Edição Ação"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: registros-teste-instalador
+          path: C:\Teste Instalação\Edição Ação\registros
+          if-no-files-found: ignore
+
+  publicar:
+    name: Publicar versão (só em tags v*)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [conferir-fontes, testes, cuda-dlls, instalador]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: instalador-windows
+          path: dist
+      - name: Procedência (atestado do GitHub Actions)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/INSTALAR EDITOR.exe
+            dist/claudeedita-*.zip
+      - name: Criar a versão no GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist && sha256sum -c SHA256SUMS
+          gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" \
+            --title "ClaudeEdita ${GITHUB_REF_NAME}" --notes-file - \
+            "INSTALAR EDITOR.exe" claudeedita-*.zip SHA256SUMS <<'EOF'
+          Baixe **INSTALAR EDITOR.exe** e dê dois cliques. Confira a impressão digital
+          no SHA256SUMS e a procedência com `gh attestation verify "INSTALAR EDITOR.exe" -R LeoAmaral1291/ClaudeEdita`.
+          EOF

@@ -23,9 +23,9 @@ def pasta_instalacao() -> Path | None:
     return Path(valor) if valor else None
 
 
-def carregar() -> dict:
+def carregar(base: Path | None = None) -> dict:
     """Conteúdo do config.json, ou {} se não houver instalação/arquivo."""
-    base = pasta_instalacao()
+    base = base or pasta_instalacao()
     if not base:
         return {}
     try:

@@ -4,6 +4,10 @@
     claudeedita transcrever VIDEO [--motor auto|groq|local-turbo|...]
     claudeedita comparar VIDEO --motores groq,local-turbo,whisperx-turbo
     claudeedita diagnostico [--rapido] [--testar-gpu]   # confere a instalação
+    claudeedita atualizar [--arquivo PACOTE.zip]         # atualização segura
+    claudeedita voltar-versao                            # volta para a versão anterior
+    claudeedita versoes                                  # versões instaladas
+    claudeedita desinstalar [--modelos] [--chave-groq]   # usado pelo desinstalador
 """
 
 from __future__ import annotations
@@ -70,10 +74,76 @@ def cmd_diagnostico(args) -> int:
     return diagnostico.executar(rapido=args.rapido, testar_gpu=args.testar_gpu)
 
 
+def _pasta_inst() -> Path:
+    from . import config
+
+    inst = config.pasta_instalacao()
+    if not inst:
+        raise SystemExit("Este comando só funciona no editor instalado (use o atalho do menu "
+                         "Iniciar ou o claudeedita.cmd da pasta de instalação).")
+    return inst
+
+
+def cmd_atualizar(args) -> int:
+    from .instalacao import atualizacao, registro
+
+    inst = _pasta_inst()
+    registro.iniciar(inst)
+    logging.getLogger("claudeedita").propagate = False  # detalhes só no arquivo de registro
+    try:
+        atualizacao.atualizar(inst, Path(args.arquivo) if args.arquivo else None, args.sha256)
+    except atualizacao.ErroAtualizacao as e:
+        print(f"FALHA {e}")
+        return 1
+    return 0
+
+
+def cmd_voltar_versao(_args) -> int:
+    from .instalacao import versoes
+
+    inst = _pasta_inst()
+    try:
+        v = versoes.reverter(inst)
+    except versoes.ErroVersao as e:
+        print(f"FALHA {e}")
+        return 1
+    print(f"OK Agora o editor usa a versão {v}. Para desfazer, rode 'Voltar versão' de novo.")
+    return 0
+
+
+def cmd_versoes(_args) -> int:
+    from .instalacao import versoes
+
+    inst = _pasta_inst()
+    uso, ant = versoes.em_uso(inst), versoes.anterior(inst)
+    for nome, ok in versoes.listar(inst):
+        marca = " (em uso)" if nome == uso else " (anterior)" if nome == ant else ""
+        print(f"{nome}{marca}{'' if ok else ' [incompleta]'}")
+    return 0
+
+
+def cmd_desinstalar(args) -> int:
+    from .instalacao import desinstalacao
+
+    inst = _pasta_inst()
+    try:
+        res = desinstalacao.executar(inst, remover_modelos=args.modelos,
+                                     remover_chave=args.chave_groq)
+    except desinstalacao.ErroDesinstalacao as e:
+        print(f"FALHA {e}")
+        return 1
+    print("Apagados: " + (", ".join(res.apagados) or "nada"))
+    for m in res.mantidos:
+        print(f"Mantido: {m}")
+    if args.chave_groq:
+        print("Chave da Groq " + ("apagada" if res.chave_apagada else "não encontrada"))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     ap = argparse.ArgumentParser(prog="claudeedita")
-    ap.add_argument("--pasta-projetos", help="onde criar os projetos (padrão: Documentos)")
+    ap.add_argument("--pasta-projetos", help="onde criar os projetos (padrão: pasta Projetos da instalação)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("motores").set_defaults(f=cmd_motores)
     t = sub.add_parser("transcrever")
@@ -90,6 +160,16 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--rapido", action="store_true", help="sem a transcrição de teste")
     d.add_argument("--testar-gpu", action="store_true", help="refaz o teste real da placa")
     d.set_defaults(f=cmd_diagnostico)
+    a = sub.add_parser("atualizar")
+    a.add_argument("--arquivo", help="pacote .zip local (exige o SHA256SUMS ao lado)")
+    a.add_argument("--sha256", help="impressão digital esperada do pacote local")
+    a.set_defaults(f=cmd_atualizar)
+    sub.add_parser("voltar-versao").set_defaults(f=cmd_voltar_versao)
+    sub.add_parser("versoes").set_defaults(f=cmd_versoes)
+    u = sub.add_parser("desinstalar")
+    u.add_argument("--modelos", action="store_true", help="apaga também os modelos")
+    u.add_argument("--chave-groq", action="store_true", help="apaga também a chave da Groq")
+    u.set_defaults(f=cmd_desinstalar)
     args = ap.parse_args(argv)
     return args.f(args)
 

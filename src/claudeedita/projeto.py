@@ -17,7 +17,12 @@ from pathlib import Path
 
 
 def pasta_base() -> Path:
-    """Documentos/ClaudeEdita/projetos (Windows e outros sistemas)."""
+    """<instalação>/Projetos no editor instalado; senão Documentos/ClaudeEdita/projetos."""
+    from . import config
+
+    inst = config.pasta_instalacao()
+    if inst:
+        return inst / "Projetos"
     return Path.home() / "Documents" / "ClaudeEdita" / "projetos"
 
 

@@ -183,8 +183,10 @@ def _extrair(zip_path: Path, membros: tuple[str, ...], destino: Path) -> None:
 
 def p_ffmpeg(ctx: Contexto, prog: Progresso) -> str:
     itens = [i for i in ctx.man().avulsos if i.extrair]
-    if not itens:
-        raise Aviso("FFmpeg ainda não incluído nesta versão de desenvolvimento (entra no M4)")
+    if not itens:  # o FFmpeg fixado no manifesto é a versão para Windows
+        if shutil.which("ffmpeg") and shutil.which("ffprobe"):
+            return "Usando o FFmpeg já instalado neste sistema"
+        raise Aviso("FFmpeg não encontrado. Instale-o pelo gerenciador de pacotes do sistema.")
     for it in itens:
         downloads.baixar(it, ctx.pasta, cliente=ctx.cliente,
                          progresso=lambda n, t: prog(n / t, f"{n / 1e6:.0f} de {t / 1e6:.0f} MB"))
@@ -292,7 +294,25 @@ def p_teste_final(ctx: Contexto, prog: Progresso) -> str:
         raise ErroInstalacao("O teste final encontrou problemas: " + " | ".join(falhas),
                              "Clique em 'Tentar de novo'. Se repetir, envie o relatório de erro.")
     transcricao = [l.split(" ", 1)[1] for l in saida if l.startswith("OK Transcrição")]
+    concluir(ctx)
     return transcricao[-1] if transcricao else "Tudo funcionando"
+
+
+def concluir(ctx: Contexto) -> None:
+    """Depois do teste final aprovado: grava a variante, marca a versão como completa
+    e passa a usá-la (troca atômica). No desenvolvimento (código fora de
+    programa/versoes) só grava a variante."""
+    from .. import config
+    from . import versoes
+
+    config.salvar({**config.carregar(ctx.pasta), "variante": ctx.variante}, ctx.pasta)
+    pv = ctx.pasta_versao.resolve()
+    if pv.parent != versoes.pasta_versoes(ctx.pasta.resolve()):
+        log.info("código fora de programa/versoes (desenvolvimento): versão não ativada")
+        return
+    versoes.marcar_completa(pv, {"versao": pv.name, "variante": ctx.variante})
+    versoes.ativar(ctx.pasta.resolve(), pv.name)
+    log.info("versão %s marcada como completa e em uso", pv.name)
 
 
 class PularPasso(Exception):

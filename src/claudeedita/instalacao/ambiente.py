@@ -21,6 +21,7 @@ def variaveis(pasta_inst: Path) -> dict[str, str]:
     return {
         "UV_CACHE_DIR": str(prog / "cache"),
         "UV_PYTHON_INSTALL_DIR": str(prog / "python"),
+        "UV_PYTHON_BIN_DIR": str(prog / "python" / "bin"),  # nada em ~/.local/bin
         "UV_PYTHON_PREFERENCE": "only-managed",  # não usa outro Python do PC
         "UV_LINK_MODE": "hardlink",
         "UV_NO_PROGRESS": "1",

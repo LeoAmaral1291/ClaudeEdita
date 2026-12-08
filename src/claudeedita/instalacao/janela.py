@@ -33,9 +33,12 @@ def pasta_padrao() -> Path:
 
 
 class Janela:
-    def __init__(self, raiz: tk.Tk, criar_contexto, lista_passos=None):
-        """`criar_contexto(pasta, chave_groq) -> Contexto` (injeção para testes/demonstração)."""
+    def __init__(self, raiz: tk.Tk, criar_contexto, lista_passos=None,
+                 pasta_fixa: Path | None = None):
+        """`criar_contexto(pasta, chave_groq) -> Contexto` (injeção para testes/demonstração).
+        `pasta_fixa`: pasta já escolhida no instalador do Windows (não pode mudar aqui)."""
         self.raiz = raiz
+        self.pasta_fixa = pasta_fixa
         self.criar_contexto = criar_contexto
         self.lista_passos = lista_passos or passos.PASSOS
         self.fila: queue.Queue = queue.Queue()
@@ -60,11 +63,15 @@ class Janela:
 
         f = ttk.LabelFrame(q, text="Instalar em", padding=10)
         f.pack(fill="x")
-        self.var_pasta = tk.StringVar(value=str(pasta_padrao()))
+        self.var_pasta = tk.StringVar(value=str(self.pasta_fixa or pasta_padrao()))
         linha = ttk.Frame(f)
         linha.pack(fill="x")
-        ttk.Entry(linha, textvariable=self.var_pasta).pack(side="left", fill="x", expand=True)
-        ttk.Button(linha, text="Procurar…", command=self._procurar).pack(side="left", padx=(6, 0))
+        ttk.Entry(linha, textvariable=self.var_pasta,
+                  state="readonly" if self.pasta_fixa else "normal").pack(
+            side="left", fill="x", expand=True)
+        if not self.pasta_fixa:
+            ttk.Button(linha, text="Procurar…", command=self._procurar).pack(
+                side="left", padx=(6, 0))
         self.lbl_espaco = ttk.Label(f, text="")
         self.lbl_espaco.pack(anchor="w", pady=(6, 0))
         ttk.Label(f, text="Tudo fica nesta pasta: programa, modelos, projetos e registros. "
@@ -262,15 +269,56 @@ class Janela:
 def contexto_real(pasta: Path, chave: str | None) -> Contexto:
     """Contexto da instalação de verdade: a versão em uso é a do próprio código."""
     versao = Path(__file__).resolve().parents[3]  # .../versoes/X/src/claudeedita/instalacao
-    uv = Path(os.environ.get("CLAUDEEDITA_UV") or shutil.which("uv") or "uv")
-    return Contexto(pasta=pasta, pasta_versao=versao, uv=uv, chave_groq=chave)
+    uv_local = pasta / "programa" / ("uv.exe" if sys.platform == "win32" else "uv")
+    uv = Path(os.environ.get("CLAUDEEDITA_UV") or (uv_local if uv_local.is_file() else None)
+              or shutil.which("uv") or "uv")
+    python = Path(sys.executable)
+    if python.name.lower() == "pythonw.exe":  # a janela roda sem console; o teste, com
+        python = python.with_name("python.exe")
+    return Contexto(pasta=pasta, pasta_versao=versao, uv=uv, python=str(python),
+                    chave_groq=chave)
 
 
-def main() -> None:
+def sem_janela(pasta: Path, variante: str | None = None) -> int:
+    """Instalação sem interface (instalação silenciosa /S e testes no Windows)."""
+    ctx = contexto_real(pasta, None)
+    nomes = [t for t, _ in passos.PASSOS]
+
+    def emitir(ev: passos.Evento) -> None:
+        if ev.estado in (OK, AVISO, ERRO, PULADO):
+            print(f"[{ev.estado.upper()}] {ev.passo + 1}. {nomes[ev.passo]}: {ev.detalhe}"
+                  + (f" | O que fazer: {ev.acao}" if ev.acao else ""), flush=True)
+
+    lista = list(passos.PASSOS)
+    if variante:  # força CPU/GPU (ex.: computador de teste sem placa NVIDIA)
+        def forcar(c: Contexto, prog) -> str:
+            try:
+                return f"{passos.p_gpu(c, prog)} (variante forçada: {variante})"
+            finally:
+                c.variante = variante
+        lista[1] = (lista[1][0], forcar)
+    inst = Instalacao(ctx, emitir, lista)
+    ok = inst.executar()
+    print(f"Registro: {ctx.arquivo_log}", flush=True)
+    return 0 if ok else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    ap = argparse.ArgumentParser(prog="claudeedita-instalador")
+    ap.add_argument("--pasta", help="pasta de instalação já escolhida")
+    ap.add_argument("--sem-janela", action="store_true")
+    ap.add_argument("--variante", choices=("cpu", "cu126"))
+    args = ap.parse_args(argv)
+    pasta = Path(args.pasta).resolve() if args.pasta else None
+    if args.sem_janela:
+        return sem_janela(pasta or pasta_padrao(), args.variante)
     raiz = tk.Tk()
-    Janela(raiz, contexto_real)
+    Janela(raiz, contexto_real, pasta_fixa=pasta)
     raiz.mainloop()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

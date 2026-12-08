@@ -5,6 +5,12 @@ As impressões digitais SHA-256 vêm de uma REVISÃO FIXA de cada fonte:
   grandes é o publicado pelo próprio Hugging Face (metadado LFS). Arquivos
   pequenos de texto (config.json etc.) são baixados dessa revisão e medidos.
 - Tokenizador NLTK: arquivo de um commit fixo do repositório oficial.
+- FFmpeg (só Windows): compilação "essentials" da gyan.dev, a fonte para Windows
+  indicada em ffmpeg.org/download.html, numa versão fixa. O SHA-256 é o
+  PUBLICADO pela gyan.dev (arquivo .sha256 da versão) e confere com o que o
+  GitHub mostra do mesmo arquivo no espelho oficial dela (GyanD/codexffmpeg).
+  Duas fontes independentes; o CI do Windows (.github/workflows/windows.yml)
+  baixa o arquivo e confere as duas de novo a cada execução.
 
 O arquivo gerado é revisado e versionado no Git; o instalador só confia nele.
 Uso: python ferramentas/gerar_manifesto.py
@@ -49,6 +55,28 @@ def sha256_url(c: httpx.Client, url: str) -> tuple[str, int]:
     return h.hexdigest(), n
 
 
+FFMPEG = {
+    "versao": "9.1",
+    "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/"
+           "ffmpeg-9.1-essentials_build.zip",
+    "sha256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
+    "tamanho": 119467219,
+    "origem_hash": "publicado: gyan.dev/ffmpeg/builds/packages/"
+                   "ffmpeg-9.1-essentials_build.zip.sha256 = digest do GitHub",
+}
+
+
+def linhas_ffmpeg() -> list[str]:
+    f = FFMPEG
+    return ["[[arquivo]]", 'nome = "ffmpeg"', 'plataforma = "win32"',
+            f'descricao = "FFmpeg {f["versao"]} essentials (gyan.dev, link oficial do ffmpeg.org)"',
+            f'url = "{f["url"]}"', f'sha256 = "{f["sha256"]}"', f'tamanho = {f["tamanho"]}',
+            f'origem_hash = "{f["origem_hash"]}"',
+            f'destino = "programa/downloads/ffmpeg-{f["versao"]}-essentials_build.zip"',
+            'extrair = ["bin/ffmpeg.exe", "bin/ffprobe.exe"]',
+            'pasta_extracao = "programa/ffmpeg"', ""]
+
+
 def main() -> None:
     c = httpx.Client(timeout=120, follow_redirects=True)
     linhas = [
@@ -79,6 +107,7 @@ def main() -> None:
                'descricao = "Tokenizador de frases (NLTK punkt_tab)"',
                f'url = "{NLTK_URL}"', f'sha256 = "{sha}"', f"tamanho = {tam}",
                'destino = "dados/nltk/tokenizers/punkt_tab.zip"', ""]
+    linhas += linhas_ffmpeg()
     SAIDA.write_text("\n".join(linhas), encoding="utf-8")
     print(f"gravado {SAIDA}")
 
