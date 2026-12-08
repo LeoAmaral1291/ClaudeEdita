@@ -20,6 +20,20 @@ function Atual { (Get-Content (Join-Path $prog "atual.txt") -Raw).Trim() }
 # o que existe fora da pasta ANTES de instalar (para provar que nada novo aparece lá)
 $fora = @($env:USERPROFILE, $env:APPDATA, $env:LOCALAPPDATA, $env:TEMP)
 function Retrato { $fora | ForEach-Object { Get-ChildItem -Force $_ -ErrorAction SilentlyContinue | ForEach-Object FullName } }
+# ruído da própria máquina do GitHub (Firefox da imagem do runner); aparece no log com o conteúdo
+$ruidoRunner = '\\AppData\\(Roaming|Local)\\Mozilla$'
+function Novos($rotulo) {
+    $n = @(Retrato | Where-Object { $antes -notcontains $_ })
+    foreach ($i in $n) {
+        Write-Host "  novo: $i (criado $((Get-Item -Force $i).CreationTime.ToString('HH:mm:ss')))"
+        Get-ChildItem -Force -Recurse $i -ErrorAction SilentlyContinue | Select-Object -First 8 |
+            ForEach-Object { Write-Host "      $($_.FullName)" }
+    }
+    $nossos = @($n | Where-Object { $_ -notmatch $ruidoRunner })
+    $ignorados = $n.Count - $nossos.Count
+    if ($ignorados) { Write-Host "  ($ignorados item(ns) do Firefox do runner, fora do editor)" }
+    Conferir ($nossos.Count -eq 0) $rotulo
+}
 $antes = @(Retrato)
 $claude = Get-Command claude -ErrorAction SilentlyContinue
 Write-Host "Claude Code: $(if ($claude) { $claude.Source } else { 'não instalado' })"
@@ -104,9 +118,7 @@ if ($txt) {
 Conferir ((Get-FileHash $video).Hash -eq $hashAntes) "vídeo original intacto"
 
 Etapa "Nada novo fora da pasta escolhida"
-$novos = @(Retrato | Where-Object { $antes -notcontains $_ })
-$novos | ForEach-Object { Write-Host "  novo: $_" }
-Conferir ($novos.Count -eq 0) "nenhum arquivo ou pasta novo em USERPROFILE, APPDATA, LOCALAPPDATA e TEMP"
+Novos "nenhum arquivo ou pasta novo em USERPROFILE, APPDATA, LOCALAPPDATA e TEMP"
 
 Etapa "Atualização para 0.1.1"
 $zip1 = Join-Path $Dist "claudeedita-0.1.1.zip"
@@ -182,9 +194,7 @@ Conferir (-not (Test-Path $menu)) "atalhos removidos"
 $cred = & cmdkey /list | Select-String "ClaudeEdita"
 Conferir ($null -ne $cred) "chave da Groq preservada no Gerenciador de Credenciais"
 & cmdkey /delete:"GROQ_API_KEY@ClaudeEdita" | Out-Null
-$novosFim = @(Retrato | Where-Object { $antes -notcontains $_ })
-$novosFim | ForEach-Object { Write-Host "  novo: $_" }
-Conferir ($novosFim.Count -eq 0) "depois de tudo (atualizar, voltar, desinstalar): nada novo fora da pasta"
+Novos "depois de tudo (atualizar, voltar, desinstalar): nada novo fora da pasta"
 $env:TEMP = $env:TMP = Join-Path $env:RUNNER_TEMP "temp-do-teste"
 if ($claude) {
     $lista = & claude plugin list 2>&1 | Out-String
