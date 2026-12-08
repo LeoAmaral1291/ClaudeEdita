@@ -16,6 +16,7 @@ ou chaves vai para lá.
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -156,8 +157,11 @@ class Resultado:
 Rodar = Callable[[list[str]], tuple[int, str]]
 
 
-def _rodar(cmd: list[str]) -> tuple[int, str]:
+def _rodar(cmd: list[str], temp: Path | None = None) -> tuple[int, str]:
     opcoes = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+    if temp is not None:  # temporários do Claude Code também dentro da pasta do editor
+        temp.mkdir(parents=True, exist_ok=True)
+        opcoes["env"] = {**os.environ, "TEMP": str(temp), "TMP": str(temp), "TMPDIR": str(temp)}
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=180, stdin=subprocess.DEVNULL, **opcoes)
@@ -179,6 +183,8 @@ def registrar(inst: Path, versao: str, claude: str | None = None,
     if not claude:
         return Resultado(False, "Claude Code não encontrado neste computador.")
     pasta = gerar(inst, versao)
+    if rodar is _rodar:
+        rodar = functools.partial(_rodar, temp=Path(inst) / "dados" / "temp")
     codigo, saida = rodar([claude, "plugin", "marketplace", "add", str(pasta)])
     if codigo != 0:  # já existia: atualiza a partir da pasta
         codigo, saida = rodar([claude, "plugin", "marketplace", "update", MARKETPLACE])

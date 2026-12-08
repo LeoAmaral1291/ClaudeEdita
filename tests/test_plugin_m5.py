@@ -331,3 +331,23 @@ def test_diagnostico_no_teste_final_da_instalacao_nao_falha(tmp_path, monkeypatc
 def test_versao_rodando(tmp_path):
     from claudeedita.instalacao import diagnostico
     assert diagnostico._versao_rodando(tmp_path) is None  # aqui é o modo desenvolvimento
+
+
+def test_claude_code_chamado_com_temporarios_dentro_da_pasta(tmp_path, monkeypatch):
+    """Achado no CI: o Claude Code criava %TEMP%\\claude no TEMP do Windows."""
+    inst = inst_com_versao(tmp_path)
+    envs = []
+
+    def run(cmd, **kw):
+        envs.append(kw.get("env"))
+        return subprocess.CompletedProcess(cmd, 0, "ok", "")
+
+    monkeypatch.setattr(plugin.subprocess, "run", run)
+    assert plugin.registrar(inst, "0.1.0", "claude").ok
+    temp = str(inst / "dados" / "temp")
+    assert envs and all(e and e["TEMP"] == e["TMP"] == temp for e in envs)
+
+
+def test_preparar_mantem_temporarios_do_uv_na_pasta():
+    t = (RAIZ / "instalador/preparar.cmd").read_bytes().decode("ascii")
+    assert t.index('set "TEMP=%CE_RAIZ%\\dados\\temp"') < t.index("uv.exe\" python install")

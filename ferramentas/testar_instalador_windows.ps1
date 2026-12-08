@@ -60,6 +60,11 @@ CE versoes | Out-Null
 Etapa "Plugin do Claude Code (configuração isolada em $env:CLAUDE_CONFIG_DIR)"
 $plug = Join-Path $prog "plugin"
 Conferir (Test-Path (Join-Path $plug "commands\transcrever.md")) "plugin gerado dentro da pasta"
+# as chamadas do PRÓPRIO teste ao Claude Code usam outro TEMP, para não se confundirem
+# com o que o editor deixa (ou não) no TEMP do Windows
+$tempWindows = $env:TEMP
+$env:TEMP = $env:TMP = Join-Path $env:RUNNER_TEMP "temp-do-teste"
+New-Item -ItemType Directory -Force $env:TEMP | Out-Null
 if ($claude) {
     $lista = & claude plugin list 2>&1 | Out-String
     Write-Host $lista
@@ -70,6 +75,7 @@ if ($claude) {
     & claude plugin validate --strict $plug | Out-Host
     Conferir ($LASTEXITCODE -eq 0) "plugin válido (validate --strict)"
 } else { Falha "Claude Code não instalado no CI" }
+$env:TEMP = $env:TMP = $tempWindows
 $mdTxt = Get-Content (Join-Path $plug "commands\diagnostico.md") -Raw -Encoding utf8
 Conferir ($mdTxt.Contains(('"' + $cmd.Replace('\', '/') + '"'))) "comando aponta para o lançador desta instalação"
 
@@ -164,13 +170,22 @@ Conferir ($u.ExitCode -eq 0) "desinstalador terminou (código $($u.ExitCode))"
 Conferir ((Get-Content (Join-Path $proj "original.mp4")) -eq "video de teste") "projeto e vídeo preservados"
 Conferir (Test-Path (Join-Path $Pasta "modelos\faster-whisper-large-v3\model.bin")) "modelos preservados (resposta padrão: Não)"
 Conferir (-not (Test-Path $prog)) "pasta programa removida"
-Conferir (-not (Test-Path (Join-Path $Pasta "dados"))) "pasta dados removida"
+$sobra = Join-Path $Pasta "dados"
+if (Test-Path $sobra) {
+    Get-ChildItem -Recurse -Force $sobra | Select-Object -First 40 | ForEach-Object { Write-Host "  sobrou: $($_.FullName)" }
+    Get-Process node, claude -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  processo: $($_.Name) $($_.Id) $($_.Path)" }
+}
+Conferir (-not (Test-Path $sobra)) "pasta dados removida"
 Conferir (-not (Test-Path (Join-Path $Pasta "config.json"))) "config.json removido"
 Conferir (-not (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ClaudeEdita")) "registro do Windows limpo"
 Conferir (-not (Test-Path $menu)) "atalhos removidos"
 $cred = & cmdkey /list | Select-String "ClaudeEdita"
 Conferir ($null -ne $cred) "chave da Groq preservada no Gerenciador de Credenciais"
 & cmdkey /delete:"GROQ_API_KEY@ClaudeEdita" | Out-Null
+$novosFim = @(Retrato | Where-Object { $antes -notcontains $_ })
+$novosFim | ForEach-Object { Write-Host "  novo: $_" }
+Conferir ($novosFim.Count -eq 0) "depois de tudo (atualizar, voltar, desinstalar): nada novo fora da pasta"
+$env:TEMP = $env:TMP = Join-Path $env:RUNNER_TEMP "temp-do-teste"
 if ($claude) {
     $lista = & claude plugin list 2>&1 | Out-String
     Conferir ($lista -notmatch "claudeedita@claudeedita-local") "plugin removido do Claude Code"
