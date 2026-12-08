@@ -1,0 +1,40 @@
+name: Investigar fontes do FFmpeg
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/investigar-ffmpeg.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  investigar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: gyan.dev (link oficial do ffmpeg.org para Windows)
+        run: |
+          set -x
+          for u in \
+            https://www.gyan.dev/ffmpeg/builds/release-version \
+            https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256 ; do
+            curl -fsSL "$u" | head -c 400; echo
+          done
+          V=$(curl -fsSL https://www.gyan.dev/ffmpeg/builds/release-version)
+          for s in "packages/ffmpeg-$V-essentials_build.zip.sha256" "packages/ffmpeg-$V-essentials_build.zip"; do
+            curl -sSI "https://www.gyan.dev/ffmpeg/builds/$s" | head -5
+          done
+      - name: GyanD/codexffmpeg (releases fixas no GitHub)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/GyanD/codexffmpeg/releases?per_page=4" --jq '.[] | "\(.tag_name) \(.published_at)\n" + ([.assets[] | "  \(.name) \(.size) \(.digest // "sem-digest")"] | join("\n"))'
+      - name: BtbN/FFmpeg-Builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/BtbN/FFmpeg-Builds/releases?per_page=3" --jq '.[] | "\(.tag_name) \(.published_at)\n" + ([.assets[] | select(.name|test("win64-gpl-7|checksums")) | "  \(.name) \(.size) \(.digest // "sem-digest")"] | join("\n"))'
+      - name: uv (astral-sh/uv 0.11.32)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/astral-sh/uv/releases/tags/0.11.32 --jq '.assets[] | select(.name|test("x86_64-pc-windows-msvc.zip")) | "\(.name) \(.size) \(.digest // "sem-digest")"'
+          curl -fsSL https://github.com/astral-sh/uv/releases/download/0.11.32/uv-x86_64-pc-windows-msvc.zip.sha256
