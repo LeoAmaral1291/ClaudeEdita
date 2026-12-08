@@ -3,6 +3,7 @@
     claudeedita motores                       # lista motores e disponibilidade
     claudeedita transcrever VIDEO [--motor auto|groq|local-turbo|...]
     claudeedita comparar VIDEO --motores groq,local-turbo,whisperx-turbo
+    claudeedita diagnostico [--rapido] [--testar-gpu]   # confere a instalação
 """
 
 from __future__ import annotations
@@ -63,6 +64,12 @@ def cmd_comparar(args) -> int:
     return 0 if resultados else 1
 
 
+def cmd_diagnostico(args) -> int:
+    from .instalacao import diagnostico
+
+    return diagnostico.executar(rapido=args.rapido, testar_gpu=args.testar_gpu)
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     ap = argparse.ArgumentParser(prog="claudeedita")
@@ -79,6 +86,10 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--motores", default="groq,local-turbo,whisperx-turbo")
     c.add_argument("--sem-alinhar", action="store_true")
     c.set_defaults(f=cmd_comparar)
+    d = sub.add_parser("diagnostico")
+    d.add_argument("--rapido", action="store_true", help="sem a transcrição de teste")
+    d.add_argument("--testar-gpu", action="store_true", help="refaz o teste real da placa")
+    d.set_defaults(f=cmd_diagnostico)
     args = ap.parse_args(argv)
     return args.f(args)
 

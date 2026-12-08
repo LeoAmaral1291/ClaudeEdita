@@ -36,7 +36,14 @@ def comando_sync(uv: Path, pasta_versao: Path, variante: str) -> list[str]:
             "--project", str(pasta_versao), "--extra", "whisperx", "--extra", variante]
 
 
+def pasta_ffmpeg(pasta_inst: Path) -> Path:
+    return pasta_inst / "programa" / "ffmpeg"
+
+
 def ambiente_processo(pasta_inst: Path) -> dict[str, str]:
+    """Ambiente dos processos do editor: variáveis acima + FFmpeg instalado no PATH
+    (só deste processo; o PATH do Windows não é alterado)."""
     env = dict(os.environ)
     env.update(variaveis(pasta_inst))
+    env["PATH"] = str(pasta_ffmpeg(pasta_inst)) + os.pathsep + env.get("PATH", "")
     return env

@@ -8,6 +8,7 @@ válido é rejeitado inteiro.
 from __future__ import annotations
 
 import re
+import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +31,9 @@ class Item:
     sha256: str
     tamanho: int
     grupo: str  # nome do modelo ou do arquivo avulso
+    # Ferramentas compactadas (ex.: FFmpeg): arquivos a extrair do .zip e para onde
+    extrair: tuple[str, ...] = ()
+    pasta_extracao: str = ""
 
 
 @dataclass(frozen=True)
@@ -70,11 +74,15 @@ def _validar_item(it: Item) -> None:
         raise ManifestoInvalido(f"{it.destino}: só downloads por HTTPS")
     if it.tamanho <= 0:
         raise ManifestoInvalido(f"{it.destino}: tamanho inválido")
-    if ".." in Path(it.destino).parts or Path(it.destino).is_absolute():
-        raise ManifestoInvalido(f"{it.destino}: destino fora da pasta de dados")
+    for caminho in (it.destino, it.pasta_extracao):
+        if ".." in Path(caminho).parts or Path(caminho).is_absolute():
+            raise ManifestoInvalido(f"{caminho}: destino fora da pasta de dados")
+    if it.extrair and not it.pasta_extracao:
+        raise ManifestoInvalido(f"{it.destino}: falta pasta_extracao")
 
 
-def carregar(caminho: Path = ARQUIVO_PADRAO) -> Manifesto:
+def carregar(caminho: Path = ARQUIVO_PADRAO, plataforma: str = sys.platform) -> Manifesto:
+    """Itens com `plataforma` (ex.: "win32") só entram nessa plataforma."""
     try:
         d = tomllib.loads(Path(caminho).read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as e:
@@ -94,8 +102,11 @@ def carregar(caminho: Path = ARQUIVO_PADRAO) -> Manifesto:
         modelos.append(Modelo(m["nome"], m.get("descricao", ""), m["repositorio"], m["revisao"],
                               arquivos))
     avulsos = tuple(Item(url=a["url"], destino=a["destino"], sha256=a.get("sha256", ""),
-                         tamanho=int(a.get("tamanho", 0)), grupo=a["nome"])
-                    for a in d.get("arquivo", []))
+                         tamanho=int(a.get("tamanho", 0)), grupo=a["nome"],
+                         extrair=tuple(a.get("extrair", ())),
+                         pasta_extracao=a.get("pasta_extracao", ""))
+                    for a in d.get("arquivo", [])
+                    if a.get("plataforma", plataforma) == plataforma)
     man = Manifesto(int(d.get("versao_manifesto", 0)), tuple(modelos), avulsos)
     for it in man.itens():
         _validar_item(it)
