@@ -267,8 +267,8 @@ def p_groq(ctx: Contexto, prog: Progresso) -> str:
 def p_claude_code(ctx: Contexto, prog: Progresso) -> str:
     exe = shutil.which("claude")
     if not exe:
-        raise Aviso("Claude Code não encontrado neste computador. O editor funciona; para "
-                    "usá-lo pelo Claude, instale o Claude Code e rode o instalador de novo.")
+        raise Aviso("Claude Code não encontrado neste computador. Instale o Claude Code e "
+                    "abra o atalho 'ClaudeEdita – Instalador' para concluir.")
     try:
         versao = subprocess.run([exe, "--version"], capture_output=True, text=True,
                                 timeout=30).stdout.strip()
@@ -338,6 +338,7 @@ class Instalacao:
         self.ctx, self.emitir = ctx, emitir
         self.passos = passos or PASSOS
         self.falhou_em: int | None = None
+        self.avisos: dict[int, str] = {}  # passo -> texto do aviso (vale o último resultado)
 
     def executar(self, desde: int = 0) -> bool:
         if self.ctx.arquivo_log is None:
@@ -350,6 +351,7 @@ class Instalacao:
             self.emitir(Evento(i, EXECUTANDO, 0.0, ""))
             log.info("passo %d: %s", i + 1, titulo)
             t0 = time.perf_counter()
+            self.avisos.pop(i, None)
 
             def prog(fracao, detalhe="", i=i):
                 self.emitir(Evento(i, EXECUTANDO, fracao, detalhe))
@@ -362,6 +364,7 @@ class Instalacao:
                 self.emitir(Evento(i, PULADO, 1.0, str(e)))
                 log.info("passo %d pulado: %s", i + 1, e)
             except Aviso as e:
+                self.avisos[i] = str(e)
                 self.emitir(Evento(i, AVISO, 1.0, str(e)))
                 log.warning("passo %d com aviso: %s", i + 1, e)
             except Exception as e:
@@ -371,5 +374,23 @@ class Instalacao:
                 self.emitir(Evento(i, ERRO, None, exp.mensagem, exp.acao))
                 return False
         self.falhou_em = None
-        log.info("instalação concluída")
+        log.info("instalação concluída%s", f" com {len(self.avisos)} aviso(s)" if self.avisos else "")
         return True
+
+    def resumo_final(self) -> tuple[str, str]:
+        """Mensagem do fim, honesta: (estado OK ou AVISO, texto)."""
+        if not self.avisos:
+            return OK, ("✔ Instalação concluída. Use o atalho 'ClaudeEdita – Diagnóstico' "
+                        "quando quiser conferir tudo de novo.")
+        linhas = []
+        for i in sorted(self.avisos):
+            titulo, func = self.passos[i]
+            if func is p_claude_code or titulo == "Ligando ao Claude Code":
+                linhas.append("• Falta o Claude Code: o editor ainda NÃO pode ser usado pelo "
+                              "Claude. Instale o Claude Code e abra o atalho 'ClaudeEdita – "
+                              "Instalador' para concluir (o que já foi baixado é aproveitado).")
+            else:
+                linhas.append(f"• {self.passos[i][0]}: veja o aviso em amarelo acima.")
+        n = len(self.avisos)
+        return AVISO, (f"⚠ Editor instalado, mas com {n} pendência{'s' if n > 1 else ''}:\n"
+                       + "\n".join(linhas))

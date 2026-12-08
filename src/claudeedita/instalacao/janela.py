@@ -237,9 +237,8 @@ class Janela:
         elif tipo == "fim":
             self.btn_fechar.configure(state="normal")
             if valor:
-                self.erro.configure(text="✔ Instalação concluída. Use o atalho 'ClaudeEdita – "
-                                         "Diagnóstico' quando quiser conferir tudo de novo.",
-                                    fg=CORES[OK])
+                estado, texto = self.instalacao.resumo_final()
+                self.erro.configure(text=texto, fg=CORES[estado])
                 self.btn_fechar.configure(text="Concluir")
             else:
                 self.btn_repetir.pack(side="left", padx=(6, 0))
@@ -303,6 +302,8 @@ def sem_janela(pasta: Path, variante: str | None = None) -> int:
         lista[1] = (lista[1][0], forcar)
     inst = Instalacao(ctx, emitir, lista)
     ok = inst.executar()
+    if ok:
+        print(inst.resumo_final()[1], flush=True)
     print(f"Registro: {ctx.arquivo_log}", flush=True)
     return 0 if ok else 1
 

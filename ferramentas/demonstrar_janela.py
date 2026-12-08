@@ -53,8 +53,8 @@ def gpu_teste(ctx, prog):
 
 
 def claude(ctx, prog):
-    raise passos.Aviso("Claude Code não encontrado neste computador. O editor funciona; para "
-                       "usá-lo pelo Claude, instale o Claude Code e rode o instalador de novo.")
+    raise passos.Aviso("Claude Code não encontrado neste computador. Instale o Claude Code e "
+                       "abra o atalho 'ClaudeEdita – Instalador' para concluir.")
 
 
 def groq(ctx, prog):

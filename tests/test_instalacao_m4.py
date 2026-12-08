@@ -478,3 +478,45 @@ def test_cli_voltar_versao_e_versoes(tmp_path, monkeypatch, capsys):
     assert cli.main(["versoes"]) == 0
     out = capsys.readouterr().out
     assert "0.1.0 (em uso)" in out and "0.2.0 (anterior)" in out
+
+
+# ---------- mensagem final honesta ----------
+
+
+def _inst_com(tmp_path, lista):
+    ctx = passos.Contexto(pasta=tmp_path, pasta_versao=tmp_path, uv=Path("uv"))
+    return passos.Instalacao(ctx, lambda ev: None, lista)
+
+
+def test_fim_sem_avisos_e_concluido(tmp_path):
+    inst = _inst_com(tmp_path, [("A", lambda c, p: "ok")])
+    assert inst.executar()
+    estado, texto = inst.resumo_final()
+    assert estado == passos.OK and "concluída" in texto
+
+
+def test_fim_sem_claude_code_e_aviso_honesto(tmp_path, monkeypatch):
+    monkeypatch.setattr(passos.shutil, "which", lambda n: None)
+    inst = _inst_com(tmp_path, [("A", lambda c, p: "ok"),
+                                ("Ligando ao Claude Code", passos.p_claude_code)])
+    assert inst.executar()  # o editor está instalado: não é falha
+    estado, texto = inst.resumo_final()
+    assert estado == passos.AVISO
+    assert "concluída" not in texto and "NÃO pode ser usado pelo Claude" in texto
+    assert "ClaudeEdita – Instalador" in texto
+
+
+def test_aviso_resolvido_ao_repetir_some_do_resumo(tmp_path):
+    estado = {"vez": 0}
+
+    def instavel(c, p):
+        estado["vez"] += 1
+        if estado["vez"] == 1:
+            raise passos.Aviso("sem conexão agora")
+        return "ok"
+
+    inst = _inst_com(tmp_path, [("Groq", instavel)])
+    inst.executar()
+    assert inst.resumo_final()[0] == passos.AVISO
+    inst.executar()
+    assert inst.resumo_final()[0] == passos.OK
