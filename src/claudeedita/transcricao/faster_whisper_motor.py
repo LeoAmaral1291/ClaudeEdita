@@ -27,7 +27,20 @@ def carregar_wav(audio: Path):
 
 
 def dispositivo() -> tuple[str, str]:
-    """Escolhe GPU NVIDIA quando existe; senão CPU com int8 (mais leve)."""
+    """Escolhe GPU NVIDIA quando existe; senão CPU com int8 (mais leve).
+
+    Se o instalador gravou um resultado de teste real da GPU (config.json),
+    ele prevalece.
+    """
+    from .. import config
+    from . import cuda_windows
+
+    cfg = config.carregar()
+    if cfg.get("dispositivo") == "cpu":
+        return "cpu", "int8"
+    cuda_windows.preparar()
+    if cfg.get("dispositivo") == "cuda":
+        return "cuda", cfg.get("precisao", "float16")
     try:
         import ctranslate2
 
@@ -61,8 +74,11 @@ class FasterWhisperMotor(Motor):
 
         device, compute = dispositivo()
         t0 = time.perf_counter()
+        from .. import config
+
+        local = config.modelo_local(self.modelo)  # modelo instalado e conferido
         modelo = WhisperModel(
-            self.modelo,
+            str(local) if local else self.modelo,
             device=device,
             compute_type=compute,
             download_root=str(self.pasta_modelos) if self.pasta_modelos else None,

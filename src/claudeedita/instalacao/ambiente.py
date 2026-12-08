@@ -1,0 +1,42 @@
+"""Ambiente Python do editor, montado pelo `uv` a partir do uv.lock.
+
+- Exatamente UMA variante do PyTorch: `cu126` (GPU NVIDIA) ou `cpu`.
+- `--locked`: instala só as versões travadas; o uv confere o SHA-256 de cada
+  pacote contra o uv.lock e recusa qualquer diferença.
+- Python, cache e venv ficam na pasta escolhida (ex.: D:\\ClaudeEdita): nada
+  vai para o disco C:. Cache e venv no mesmo disco = hardlinks, sem duplicar.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+VARIANTES = ("cu126", "cpu")
+
+
+def variaveis(pasta_inst: Path) -> dict[str, str]:
+    """Variáveis de ambiente que mantêm tudo dentro da pasta de instalação."""
+    prog = pasta_inst / "programa"
+    return {
+        "UV_CACHE_DIR": str(prog / "cache"),
+        "UV_PYTHON_INSTALL_DIR": str(prog / "python"),
+        "UV_PYTHON_PREFERENCE": "only-managed",  # não usa outro Python do PC
+        "UV_LINK_MODE": "hardlink",
+        "UV_NO_PROGRESS": "1",
+        "HF_HOME": str(pasta_inst / "dados" / "hf"),  # nada de cache no C:
+        "CLAUDEEDITA_DADOS": str(pasta_inst),
+    }
+
+
+def comando_sync(uv: Path, pasta_versao: Path, variante: str) -> list[str]:
+    if variante not in VARIANTES:
+        raise ValueError(f"variante inválida: {variante} (use {' ou '.join(VARIANTES)})")
+    return [str(uv), "sync", "--locked", "--no-dev", "--python", "3.12",
+            "--project", str(pasta_versao), "--extra", "whisperx", "--extra", variante]
+
+
+def ambiente_processo(pasta_inst: Path) -> dict[str, str]:
+    env = dict(os.environ)
+    env.update(variaveis(pasta_inst))
+    return env

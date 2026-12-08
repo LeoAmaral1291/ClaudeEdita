@@ -17,6 +17,10 @@ from .modelo import Palavra, Segmento, Transcricao
 
 
 def _device() -> str:
+    from .. import config
+
+    if config.carregar().get("dispositivo") == "cpu":  # GPU reprovada no teste real
+        return "cpu"
     try:
         import torch
 
@@ -29,7 +33,11 @@ URL_PUNKT = "https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/
 
 
 def pasta_dados() -> Path:
-    """Dados auxiliares do editor (o instalador Windows usa %LOCALAPPDATA%)."""
+    """Dados auxiliares do editor: na pasta escolhida na instalação, se houver."""
+    from .. import config
+
+    if (inst := config.pasta_instalacao()) is not None:
+        return inst / "dados"
     base = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share")
     return Path(base) / "ClaudeEdita" / "dados"
 
@@ -65,6 +73,12 @@ def _garantir_nltk() -> None:
 def _modelo_alinhamento(idioma: str, device: str):
     import whisperx
 
+    from .. import config
+
+    local = config.modelo_local("wav2vec2-pt") if idioma == "pt" else None
+    if local:  # o mesmo modelo, instalado e conferido pelo instalador
+        return whisperx.load_align_model(language_code=idioma, device=device,
+                                         model_name=str(local))
     return whisperx.load_align_model(language_code=idioma, device=device)
 
 

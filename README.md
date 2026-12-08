@@ -18,7 +18,7 @@ tenta a Groq e, se faltar chave, cota ou internet, usa o motor local.
 
 ### Uso (desenvolvimento)
 ```bash
-uv sync --extra whisperx
+uv sync --extra whisperx --extra cpu   # ou --extra cu126 com GPU NVIDIA
 uv run claudeedita motores
 uv run claudeedita comparar VIDEO.mp4 --motores groq,local-turbo,whisperx-turbo
 uv run claudeedita transcrever VIDEO.mp4 --motor auto

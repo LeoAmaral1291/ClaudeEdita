@@ -11,8 +11,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# WhisperX: motor completo + alinhamento wav2vec2 (puxa PyTorch)
-whisperx = ["whisperx>=3.8", "torch>=2.8,<2.9", "torchaudio>=2.8,<2.9", "torchvision>=0.23,<0.24"]
+# WhisperX: motor completo + alinhamento wav2vec2. Precisa do PyTorch, que vem
+# de UMA das variantes abaixo (nunca as duas): `cpu` ou `cu126` (GPU NVIDIA).
+whisperx = ["whisperx>=3.8"]
+cpu = ["torch>=2.8,<2.9", "torchaudio>=2.8,<2.9", "torchvision>=0.23,<0.24"]
+cu126 = [
+    "torch>=2.8,<2.9; sys_platform != 'darwin'",
+    "torchaudio>=2.8,<2.9; sys_platform != 'darwin'",
+    "torchvision>=0.23,<0.24; sys_platform != 'darwin'",
+]
 
 [project.scripts]
 claudeedita = "claudeedita.cli:main"
@@ -20,15 +27,21 @@ claudeedita = "claudeedita.cli:main"
 [dependency-groups]
 dev = ["pytest>=8"]
 
-# PyTorch para CPU por padrão; o instalador Windows troca para CUDA se achar GPU NVIDIA.
+# Cada variante do PyTorch vem do seu índice oficial. O PyTorch CUDA para
+# Windows já traz cuBLAS 12 e cuDNN 9, que o faster-whisper também usa.
 [tool.uv.sources]
-torch = { index = "pytorch-cpu" }
-torchaudio = { index = "pytorch-cpu" }
-torchvision = { index = "pytorch-cpu" }
+torch = [{ index = "pytorch-cpu", extra = "cpu" }, { index = "pytorch-cu126", extra = "cu126" }]
+torchaudio = [{ index = "pytorch-cpu", extra = "cpu" }, { index = "pytorch-cu126", extra = "cu126" }]
+torchvision = [{ index = "pytorch-cpu", extra = "cpu" }, { index = "pytorch-cu126", extra = "cu126" }]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
 explicit = true
 
 [build-system]
@@ -39,6 +52,7 @@ build-backend = "hatchling.build"
 packages = ["src/claudeedita"]
 
 [tool.uv]
+conflicts = [[{ extra = "cpu" }, { extra = "cu126" }]]
 environments = [
     "sys_platform == 'win32' and platform_machine == 'AMD64'",
     "sys_platform == 'linux' and platform_machine == 'x86_64'",

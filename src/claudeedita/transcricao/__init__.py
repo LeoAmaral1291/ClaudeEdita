@@ -46,7 +46,13 @@ def transcrever(audio: Path, motores: list[str] | str = "auto", alinhar: bool = 
     Com `alinhar=True`, os tempos de palavra são refeitos localmente com
     wav2vec2 (o WhisperX já faz isso por conta própria).
     """
-    ordem = ORDEM_AUTO if motores == "auto" else ([motores] if isinstance(motores, str) else motores)
+    if motores == "auto":
+        # Instalação (Etapa 1B) grava a ordem aprovada; sem ela, a padrão.
+        from .. import config
+
+        ordem = config.carregar().get("ordem_auto", ORDEM_AUTO)
+    else:
+        ordem = [motores] if isinstance(motores, str) else motores
     falhas = []
     for nome in ordem:
         motor = criar(nome, **kw)

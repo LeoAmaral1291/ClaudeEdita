@@ -78,7 +78,7 @@ def main() -> None:
     linhas += ["[[arquivo]]", 'nome = "nltk-punkt-tab"',
                'descricao = "Tokenizador de frases (NLTK punkt_tab)"',
                f'url = "{NLTK_URL}"', f'sha256 = "{sha}"', f"tamanho = {tam}",
-               'destino = "dados/nltk/punkt_tab.zip"', ""]
+               'destino = "dados/nltk/tokenizers/punkt_tab.zip"', ""]
     SAIDA.write_text("\n".join(linhas), encoding="utf-8")
     print(f"gravado {SAIDA}")
 

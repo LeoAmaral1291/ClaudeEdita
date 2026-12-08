@@ -31,11 +31,15 @@ class WhisperXMotor(Motor):
             raise MotorIndisponivel(motivo)
         import whisperx
 
+        from .. import config
+
+        cfg = config.carregar()
         device = _device()
-        compute = "float16" if device == "cuda" else "int8"
+        compute = cfg.get("precisao", "float16") if device == "cuda" else "int8"
+        local = config.modelo_local(self.modelo)
         t0 = time.perf_counter()
         modelo = whisperx.load_model(
-            self.modelo,
+            str(local) if local else self.modelo,
             device,
             compute_type=compute,
             language=idioma,
@@ -43,7 +47,7 @@ class WhisperXMotor(Motor):
             download_root=str(self.pasta_modelos) if self.pasta_modelos else None,
         )
         onda = whisperx.load_audio(str(audio))
-        bruto = modelo.transcribe(onda, batch_size=8 if device == "cuda" else 4, language=idioma)
+        bruto = modelo.transcribe(onda, batch_size=cfg.get("lote_whisperx", 8) if device == "cuda" else 4, language=idioma)
         base = Transcricao(
             motor=self.nome,
             idioma=idioma,
