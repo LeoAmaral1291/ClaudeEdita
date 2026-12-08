@@ -34,8 +34,12 @@ def executar(rapido: bool = False, testar_gpu: bool = False) -> int:
         from . import plugin, versoes
 
         uso, ant = versoes.em_uso(pasta), versoes.anterior(pasta)
+        rodando = _versao_rodando(pasta)
         if uso:
             _linha("OK", f"versão em uso: {uso}" + (f" (anterior: {ant})" if ant else ""))
+        elif rodando:
+            # o teste final da instalação roda ANTES de a versão ganhar a marca
+            _linha("OK", f"versão {rodando} em teste (ainda sem a marca de completa)")
         elif versoes.listar(pasta):
             falha("nenhuma versão completa (abra o atalho 'ClaudeEdita – Instalador')")
         pl = plugin.pasta_plugin(pasta) / ".claude-plugin" / "plugin.json"
@@ -111,6 +115,15 @@ def executar(rapido: bool = False, testar_gpu: bool = False) -> int:
         falhas += _transcricao_curta(pasta)
     _linha("FALHA" if falhas else "OK", f"diagnóstico concluído: {falhas} falha(s)")
     return 1 if falhas else 0
+
+
+def _versao_rodando(pasta: Path) -> str | None:
+    """Nome da versão de onde este código roda, se for uma versão desta instalação."""
+    from . import versoes
+
+    aqui = Path(__file__).resolve()
+    base = versoes.pasta_versoes(pasta).resolve()
+    return aqui.relative_to(base).parts[0] if aqui.is_relative_to(base) else None
 
 
 def _transcricao_curta(pasta: Path | None) -> int:

@@ -296,3 +296,38 @@ def test_integracao_claude_code_real(tmp_path, monkeypatch):
     assert plugin.remover(claude).ok
     assert plugin.ID not in cc("plugin", "list").stdout
     assert not (cfg / "plugins" / "cache" / plugin.MARKETPLACE).exists()
+
+
+# ---------- diagnóstico: versão e plugin ----------
+
+
+def _linhas_diag(inst, monkeypatch, capsys, rodando=None):
+    from claudeedita.instalacao import diagnostico
+    monkeypatch.setenv("CLAUDEEDITA_DADOS", str(inst))
+    monkeypatch.setattr(diagnostico, "_versao_rodando", lambda p: rodando)
+    diagnostico.executar(rapido=True)
+    return [l for l in capsys.readouterr().out.splitlines() if "versão" in l or "plugin" in l]
+
+
+def test_diagnostico_mostra_versao_e_plugin(tmp_path, monkeypatch, capsys):
+    inst = inst_com_versao(tmp_path)
+    linhas = _linhas_diag(inst, monkeypatch, capsys)
+    assert "OK versão em uso: 0.1.0" in linhas
+    assert any(l.startswith("AVISO plugin do Claude Code ainda não registrado") for l in linhas)
+    plugin.gerar(inst, "0.1.0")
+    assert "OK plugin do Claude Code gerado" in _linhas_diag(inst, monkeypatch, capsys)
+
+
+def test_diagnostico_no_teste_final_da_instalacao_nao_falha(tmp_path, monkeypatch, capsys):
+    """O teste final roda antes de a versão ganhar a marca de completa (achado no CI)."""
+    inst = tmp_path / "inst"
+    (versoes.pasta_versoes(inst) / "0.1.0").mkdir(parents=True)
+    linhas = _linhas_diag(inst, monkeypatch, capsys, rodando="0.1.0")
+    assert "OK versão 0.1.0 em teste (ainda sem a marca de completa)" in linhas
+    linhas = _linhas_diag(inst, monkeypatch, capsys, rodando=None)
+    assert any(l.startswith("FALHA nenhuma versão completa") for l in linhas)
+
+
+def test_versao_rodando(tmp_path):
+    from claudeedita.instalacao import diagnostico
+    assert diagnostico._versao_rodando(tmp_path) is None  # aqui é o modo desenvolvimento
