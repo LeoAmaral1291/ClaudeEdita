@@ -18,8 +18,24 @@ from dataclasses import dataclass
 
 from .transcricao import Palavra, Transcricao
 
+# "um" fica de fora: em português é artigo/numeral, não hesitação.
 HESITACOES = {"ãh", "ah", "ã", "hã", "hãn", "ãhn", "ahn", "eh", "éh", "hum", "hmm", "hm",
-              "uhm", "um", "uh", "er", "humm", "ééé", "éé"}
+              "uhm", "humm", "ééé", "éé"}
+
+
+def contar_repeticoes(nomes: list[str], max_n: int = 3) -> int:
+    """Repetições imediatas de 1 a 3 palavras ("eu eu", "a segunda a segunda")."""
+    total, i = 0, 0
+    while i < len(nomes):
+        for n in range(max_n, 0, -1):
+            a, b = nomes[i : i + n], nomes[i + n : i + 2 * n]
+            if len(a) == n and a == b and not set(a) <= HESITACOES:
+                total += 1
+                i += n
+                break
+        else:
+            i += 1
+    return total
 
 
 def normalizar(texto: str) -> str:
@@ -57,7 +73,7 @@ def metricas(t: Transcricao) -> Metricas:
         fator_tempo_real=t.duracao_audio / max(t.tempo_processamento, 1e-6),
         palavras=len(toks),
         hesitacoes=sum(n in HESITACOES for n in nomes),
-        repeticoes=sum(a == b and a not in HESITACOES for a, b in zip(nomes, nomes[1:])),
+        repeticoes=contar_repeticoes(nomes),
         tempos_suspeitos=sum(
             (p.fim - p.inicio) < 0.03 or (p.fim - p.inicio) > 1.5 for _, p in toks
         ),

@@ -8,6 +8,7 @@ da nuvem.
 
 from __future__ import annotations
 
+import os
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -22,6 +23,42 @@ def _device() -> str:
         return "cuda" if torch.cuda.is_available() else "cpu"
     except ImportError:
         return "cpu"
+
+
+URL_PUNKT = "https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/tokenizers/punkt_tab.zip"
+
+
+def pasta_dados() -> Path:
+    """Dados auxiliares do editor (o instalador Windows usa %LOCALAPPDATA%)."""
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share")
+    return Path(base) / "ClaudeEdita" / "dados"
+
+
+def _garantir_nltk() -> None:
+    """O WhisperX divide frases com o pacote 'punkt_tab' do NLTK.
+
+    Baixamos o pacote nós mesmos (uma única vez): o downloader do NLTK se
+    recusa a funcionar atrás de proxies, comuns em redes corporativas.
+    """
+    import io
+    import zipfile
+
+    import httpx
+    import nltk
+
+    pasta = pasta_dados() / "nltk"
+    if str(pasta) not in nltk.data.path:
+        nltk.data.path.insert(0, str(pasta))
+    try:
+        nltk.data.find("tokenizers/punkt_tab")
+        return
+    except LookupError:
+        pass
+    resp = httpx.get(URL_PUNKT, follow_redirects=True, timeout=120)
+    resp.raise_for_status()
+    destino = pasta / "tokenizers"
+    destino.mkdir(parents=True, exist_ok=True)
+    zipfile.ZipFile(io.BytesIO(resp.content)).extractall(destino)
 
 
 @lru_cache(maxsize=2)
@@ -50,6 +87,7 @@ def alinhar(transcricao: Transcricao, audio: Path) -> Transcricao:
     """Devolve uma nova Transcricao com os tempos de palavra realinhados."""
     import whisperx
 
+    _garantir_nltk()
     t0 = time.perf_counter()
     device = _device()
     modelo, meta = _modelo_alinhamento(transcricao.idioma, device)

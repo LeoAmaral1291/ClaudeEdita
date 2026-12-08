@@ -9,6 +9,23 @@ from .base import PROMPT_HESITACOES, Motor, MotorIndisponivel
 from .modelo import Palavra, Segmento, Transcricao
 
 
+def carregar_wav(audio: Path):
+    """Lê o WAV mono 16 kHz gerado pelo projeto como float32 em [-1, 1].
+
+    Passar o áudio já decodificado evita depender da biblioteca `av`, cuja
+    API mudou na versão 19 e quebrou a leitura de arquivos do faster-whisper.
+    """
+    import wave
+
+    import numpy as np
+
+    with wave.open(str(audio), "rb") as w:
+        if w.getnchannels() != 1 or w.getframerate() != 16000 or w.getsampwidth() != 2:
+            raise ValueError("esperado WAV mono 16 kHz 16 bits (use Projeto.extrair_audio)")
+        dados = w.readframes(w.getnframes())
+    return np.frombuffer(dados, dtype=np.int16).astype(np.float32) / 32768.0
+
+
 def dispositivo() -> tuple[str, str]:
     """Escolhe GPU NVIDIA quando existe; senão CPU com int8 (mais leve)."""
     try:
@@ -51,7 +68,7 @@ class FasterWhisperMotor(Motor):
             download_root=str(self.pasta_modelos) if self.pasta_modelos else None,
         )
         segs, info = modelo.transcribe(
-            str(audio),
+            carregar_wav(audio),
             language=idioma,
             word_timestamps=True,
             initial_prompt=PROMPT_HESITACOES,

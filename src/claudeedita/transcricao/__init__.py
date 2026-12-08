@@ -38,7 +38,7 @@ def criar(nome: str, **kw) -> Motor:
 
 
 def transcrever(audio: Path, motores: list[str] | str = "auto", alinhar: bool = True,
-                idioma: str = "pt", **kw) -> Transcricao:
+                refinar_bordas: bool = True, idioma: str = "pt", **kw) -> Transcricao:
     """Tenta cada motor em ordem; se um estiver indisponível, passa ao próximo.
 
     Com `alinhar=True`, os tempos de palavra são refeitos localmente com
@@ -63,6 +63,10 @@ def transcrever(audio: Path, motores: list[str] | str = "auto", alinhar: bool = 
             from .alinhamento import alinhar as _alinhar
 
             t = _alinhar(t, audio)
+        if refinar_bordas:
+            from .bordas import refinar
+
+            t = refinar(t, audio)
         return t
     raise MotorIndisponivel("nenhum motor disponível: " + "; ".join(falhas))
 

@@ -27,8 +27,9 @@ def test_cota_bloqueia_antes_do_limite(tmp_path):
 
 
 def test_metricas_hesitacoes_e_repeticoes():
-    m = comparar.metricas(_t("a", ["ãh", "eu", "eu", "acho", "hum", "que", "sim"]))
-    assert m.hesitacoes == 2 and m.repeticoes == 1 and m.palavras == 7
+    m = comparar.metricas(_t("a", ["ãh", "eu", "eu", "acho", "hum", "que", "um", "dia"]))
+    assert m.hesitacoes == 2 and m.repeticoes == 1 and m.palavras == 8
+    assert comparar.contar_repeticoes("a segunda a segunda dica".split()) == 1
 
 
 def test_concordancia():
@@ -61,7 +62,7 @@ def test_fallback_automatico(monkeypatch, tmp_path):
 
     monkeypatch.setitem(transcricao.MOTORES, "falha", lambda **kw: Falha())
     monkeypatch.setitem(transcricao.MOTORES, "ok", lambda **kw: Ok())
-    t = transcricao.transcrever(tmp_path / "x.wav", ["falha", "ok"], alinhar=False)
+    t = transcricao.transcrever(tmp_path / "x.wav", ["falha", "ok"], alinhar=False, refinar_bordas=False)
     assert t.motor == "ok" and any("sem cota" in o for o in t.observacoes)
 
 
@@ -79,3 +80,19 @@ def test_original_protegido(tmp_path):
     video.write_bytes(b"alterado")
     with pytest.raises(OriginalAlterado):
         p.conferir_original()
+
+
+def test_bordas_aparam_silencio(tmp_path):
+    import numpy as np
+    import wave
+    from claudeedita.transcricao.bordas import refinar
+    sr = 16000
+    onda = np.zeros(sr * 3, dtype=np.float32)
+    onda[int(0.5 * sr):int(1.0 * sr)] = 0.3 * np.sin(np.arange(int(0.5 * sr)) * 0.2)  # fala 0.5–1.0 s
+    wav = tmp_path / "a.wav"
+    with wave.open(str(wav), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+        w.writeframes((onda * 32767).astype(np.int16).tobytes())
+    t = Transcricao("x", "pt", 3, 0, [Segmento("oi", 0.3, 2.5, [Palavra("oi", 0.3, 2.5)])])
+    p = refinar(t, wav).palavras[0]
+    assert p.inicio == pytest.approx(0.5, abs=0.02) and p.fim == pytest.approx(1.0, abs=0.02)
