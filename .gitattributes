@@ -1,2 +1,5 @@
+* text=auto eol=lf
 instalador/*.cmd text eol=crlf
 instalador/*.nsi text eol=crlf
+*.png binary
+*.wav binary

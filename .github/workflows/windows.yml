@@ -82,6 +82,14 @@ jobs:
           "$env:RUNNER_TEMP\uv" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
       - run: uv sync --locked --no-dev --python 3.12
       - run: uv run --no-sync --with pillow python ferramentas/demonstrar_janela.py capturas
+      - name: Capturas também no registro (base64), para conferência sem baixar o artefato
+        shell: pwsh
+        run: |
+          Get-ChildItem capturas -Filter *.png | ForEach-Object {
+            "=== CAPTURA $($_.Name) ==="
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+            "=== FIM ==="
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: capturas-janela-windows

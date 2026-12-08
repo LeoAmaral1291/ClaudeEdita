@@ -32,10 +32,10 @@ def conteudo(versao: str | None) -> dict[str, bytes]:
     if versao:  # muda a versão no pyproject E no uv.lock (o --locked confere as duas)
         atual = tomllib.loads(arquivos["pyproject.toml"].decode())["project"]["version"]
         py = arquivos["pyproject.toml"].decode()
-        py, n1 = re.subn(rf'(?m)^version = "{re.escape(atual)}"$', f'version = "{versao}"', py,
+        py, n1 = re.subn(rf'(?m)^version = "{re.escape(atual)}"(?=\r?$)', f'version = "{versao}"', py,
                          count=1)
         lock = arquivos["uv.lock"].decode()
-        lock, n2 = re.subn(rf'(\[\[package\]\]\nname = "claudeedita"\nversion = )"{re.escape(atual)}"',
+        lock, n2 = re.subn(rf'(\[\[package\]\]\r?\nname = "claudeedita"\r?\nversion = )"{re.escape(atual)}"',
                            rf'\g<1>"{versao}"', lock, count=1)
         if n1 != 1 or n2 != 1:
             raise SystemExit("não consegui trocar a versão no pyproject.toml/uv.lock")
