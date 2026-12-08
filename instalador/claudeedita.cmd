@@ -23,6 +23,7 @@ exit /b 3
 set "CLAUDEEDITA_DADOS=%CE_RAIZ%"
 set "CLAUDEEDITA_UV=%CE_PROG%\uv.exe"
 set "HF_HOME=%CE_RAIZ%\dados\hf"
+set "TORCH_HOME=%CE_RAIZ%\dados\torch"
 set "PYTHONUTF8=1"
 set "PATH=%CE_PROG%\ffmpeg;%PATH%"
 "%CE_PROG%\versoes\%CE_VER%\.venv\Scripts\python.exe" -m claudeedita.cli %*

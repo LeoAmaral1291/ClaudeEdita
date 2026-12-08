@@ -26,6 +26,7 @@ def variaveis(pasta_inst: Path) -> dict[str, str]:
         "UV_LINK_MODE": "hardlink",
         "UV_NO_PROGRESS": "1",
         "HF_HOME": str(pasta_inst / "dados" / "hf"),  # nada de cache no C:
+        "TORCH_HOME": str(pasta_inst / "dados" / "torch"),
         "CLAUDEEDITA_DADOS": str(pasta_inst),
     }
 

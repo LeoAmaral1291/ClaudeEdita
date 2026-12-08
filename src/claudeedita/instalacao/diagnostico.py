@@ -119,7 +119,8 @@ def _transcricao_curta(pasta: Path | None) -> int:
 
     t0 = time.perf_counter()
     try:
-        t = transcrever(audio, ["local-large"], idioma=idioma)
+        # alinhamento só em português (o modelo instalado); evita baixar outro modelo
+        t = transcrever(audio, ["local-large"], idioma=idioma, alinhar=idioma == "pt")
     except Exception as e:
         _linha("FALHA", f"transcrição de teste: {type(e).__name__}: {e}")
         return 1

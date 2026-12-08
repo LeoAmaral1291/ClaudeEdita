@@ -13,7 +13,8 @@ function Conferir($cond, $m) { if ($cond) { Ok $m } else { Falha $m } }
 function Etapa($m) { Write-Host ""; Write-Host "==== $m ====" }
 $cmd = Join-Path $Pasta "claudeedita.cmd"
 $prog = Join-Path $Pasta "programa"
-function CE { & $cmd @args; return $LASTEXITCODE }
+# a saída do comando vai para a tela; a função devolve SÓ o código de saída
+function CE { & $cmd @args | Out-Host; return $LASTEXITCODE }
 function Atual { (Get-Content (Join-Path $prog "atual.txt") -Raw).Trim() }
 
 Etapa "Instalação silenciosa (variante CPU: o computador do CI não tem placa NVIDIA)"
@@ -38,7 +39,12 @@ Write-Host "atalhos: $($atalhos -join ', ')"
 Conferir ($atalhos.Count -ge 6) "atalhos no menu Iniciar"
 Conferir (-not (Test-Path "$env:USERPROFILE\.local\bin\python3.12.exe")) "nenhum Python fora da pasta (sem ~\.local\bin)"
 Conferir (-not (Test-Path "HKCU:\Software\Python\Astral")) "nenhum Python registrado no Windows"
-Conferir (-not (Get-ChildItem (Join-Path $Pasta "registros") -Recurse | Select-String -Pattern "gsk_" -Quiet)) "registros sem chaves"
+$achados = Get-ChildItem (Join-Path $Pasta "registros") -Recurse -Include *.log, *.json, *.txt |
+    Select-String -Pattern "gsk_[A-Za-z0-9]"
+$achados | ForEach-Object { Write-Host "  achado: $($_.Filename):$($_.LineNumber)" }
+Conferir (-not $achados) "registros sem chaves"
+Conferir (-not (Test-Path "$env:USERPROFILE\.cache\torch")) "nada baixado para %USERPROFILE%\.cache\torch"
+Conferir (-not (Test-Path "$env:USERPROFILE\.cache\huggingface")) "nada baixado para %USERPROFILE%\.cache\huggingface"
 
 Etapa "Lançador e diagnóstico"
 Conferir ((CE diagnostico --rapido) -eq 0) "claudeedita.cmd diagnostico --rapido"
