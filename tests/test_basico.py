@@ -49,6 +49,13 @@ def test_converter_groq_distribui_palavras():
     assert [len(s.palavras) for s in t.segmentos] == [1, 1]
 
 
+def test_converter_groq_ignora_texto_corrompido():
+    dados = {"segments": [{"start": 0, "end": 2, "text": "o sul n algod"}],
+             "words": [{"word": "o", "start": 0, "end": .2}, {"word": "sul,", "start": .3, "end": .6},
+                       {"word": "não.", "start": .7, "end": 1}, {"word": "algodão", "start": 1.1, "end": 1.8}]}
+    assert _converter(dados, "groq", "pt", 2, 0).segmentos[0].texto == "o sul, não. algodão"
+
+
 def test_fallback_automatico(monkeypatch, tmp_path):
     class Falha(Motor):
         nome, nuvem = "falha", True

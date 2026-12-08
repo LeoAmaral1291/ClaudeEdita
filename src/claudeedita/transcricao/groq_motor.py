@@ -109,17 +109,15 @@ def _converter(dados: dict, nome: str, idioma: str, duracao: float, gasto: float
         for w in dados.get("words", [])
     ]
     segmentos = []
+    meio = lambda p: (p.inicio + p.fim) / 2  # noqa: E731
     for s in dados.get("segments", []):
         ini, fim = float(s["start"]), float(s["end"])
-        meio = lambda p: (p.inicio + p.fim) / 2  # noqa: E731
-        segmentos.append(
-            Segmento(
-                texto=s["text"].strip(),
-                inicio=ini,
-                fim=fim,
-                palavras=[p for p in palavras if ini <= meio(p) < fim],
-            )
-        )
+        doseg = [p for p in palavras if ini <= meio(p) < fim]
+        # Em arquivos longos a Groq às vezes devolve o TEXTO do segmento com os
+        # caracteres acentuados apagados ("sul n", "algod"), enquanto a lista de
+        # palavras vem correta. Por isso o texto é montado a partir das palavras.
+        texto = " ".join(p.texto for p in doseg) if doseg else s["text"].strip()
+        segmentos.append(Segmento(texto=texto, inicio=ini, fim=fim, palavras=doseg))
     return Transcricao(
         motor=nome, idioma=idioma, duracao_audio=duracao, tempo_processamento=gasto,
         segmentos=segmentos,

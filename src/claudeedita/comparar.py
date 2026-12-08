@@ -22,6 +22,9 @@ from .transcricao import Palavra, Transcricao
 HESITACOES = {"ãh", "ah", "ã", "hã", "hãn", "ãhn", "ahn", "eh", "éh", "hum", "hmm", "hm",
               "uhm", "humm", "ééé", "éé"}
 
+# Marcadores de fala: nem sempre são descartáveis, mas o editor precisa vê-los.
+MARCADORES = {"né", "tipo", "tá", "daí", "aí"}
+
 
 def contar_repeticoes(nomes: list[str], max_n: int = 3) -> int:
     """Repetições imediatas de 1 a 3 palavras ("eu eu", "a segunda a segunda")."""
@@ -58,6 +61,7 @@ class Metricas:
     fator_tempo_real: float
     palavras: int
     hesitacoes: int
+    marcadores: int
     repeticoes: int
     tempos_suspeitos: int
     confianca_media: float | None
@@ -73,9 +77,12 @@ def metricas(t: Transcricao) -> Metricas:
         fator_tempo_real=t.duracao_audio / max(t.tempo_processamento, 1e-6),
         palavras=len(toks),
         hesitacoes=sum(n in HESITACOES for n in nomes),
+        marcadores=sum(n in MARCADORES for n in nomes),
         repeticoes=contar_repeticoes(nomes),
+        # Palavras de uma letra ("a", "é") recebem ~20 ms do alinhador: é normal.
         tempos_suspeitos=sum(
-            (p.fim - p.inicio) < 0.03 or (p.fim - p.inicio) > 1.5 for _, p in toks
+            ((p.fim - p.inicio) < 0.03 and len(n) > 1) or (p.fim - p.inicio) > 1.5
+            for n, p in toks
         ),
         confianca_media=round(sum(confs) / len(confs), 3) if confs else None,
     )
@@ -107,15 +114,15 @@ def relatorio(transcricoes: list[Transcricao], max_divergencias: int = 20) -> st
     if transcricoes:
         linhas.append(f"Duração do áudio: **{_fmt(transcricoes[0].duracao_audio)}**\n")
     linhas += [
-        "| Motor | Tempo | Velocidade | Palavras | Hesitações | Repetições "
-        "| Tempos suspeitos | Confiança |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Motor | Tempo | Velocidade | Palavras | Hesitações | Marcadores (né, tipo...) "
+        "| Repetições | Tempos suspeitos | Confiança |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for t in transcricoes:
         m = metricas(t)
         linhas.append(
             f"| {m.motor} | {m.tempo:.0f} s | {m.fator_tempo_real:.1f}× tempo real "
-            f"| {m.palavras} | {m.hesitacoes} | {m.repeticoes} | {m.tempos_suspeitos} "
+            f"| {m.palavras} | {m.hesitacoes} | {m.marcadores} | {m.repeticoes} | {m.tempos_suspeitos} "
             f"| {m.confianca_media if m.confianca_media is not None else '—'} |"
         )
     if len(transcricoes) > 1:

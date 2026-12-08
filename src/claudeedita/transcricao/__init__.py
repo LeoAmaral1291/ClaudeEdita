@@ -27,8 +27,10 @@ MOTORES = {
     "whisperx-large": lambda **kw: WhisperXMotor("large-v3", kw.get("pasta_modelos")),
 }
 
-# Modo "auto": nuvem rápida primeiro, depois locais. O último sempre roda offline.
-ORDEM_AUTO = ["groq", "local-turbo"]
+# Modo "auto": nuvem rápida primeiro, depois locais (sempre funcionam offline).
+# Ordem definida pelo teste com vídeo real (Etapa 1A): o WhisperX turbo foi o
+# local mais próximo da Groq (90% de concordância) na mesma velocidade do turbo.
+ORDEM_AUTO = ["groq", "whisperx-turbo", "local-turbo"]
 
 
 def criar(nome: str, **kw) -> Motor:
