@@ -70,15 +70,14 @@ class GroqMotor(Motor):
                         URL,
                         headers={"Authorization": f"Bearer {chave}"},
                         files={"file": ("audio.ogg", f, "audio/ogg")},
-                        data=[
-                            ("model", self.modelo),
-                            ("language", idioma),
-                            ("prompt", PROMPT_HESITACOES),
-                            ("response_format", "verbose_json"),
-                            ("timestamp_granularities[]", "word"),
-                            ("timestamp_granularities[]", "segment"),
-                            ("temperature", "0"),
-                        ],
+                        data={
+                            "model": self.modelo,
+                            "language": idioma,
+                            "prompt": PROMPT_HESITACOES,
+                            "response_format": "verbose_json",
+                            "timestamp_granularities[]": ["word", "segment"],
+                            "temperature": "0",
+                        },
                         timeout=600,
                     )
             except httpx.HTTPError as e:

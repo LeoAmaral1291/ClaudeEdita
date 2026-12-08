@@ -55,6 +55,11 @@ def test_fallback_automatico(monkeypatch, tmp_path):
         def disponivel(self): return True, "ok"
         def transcrever(self, audio, idioma="pt"): raise MotorIndisponivel("sem cota")
 
+    class Quebra(Motor):
+        nome = "quebra"
+        def disponivel(self): return True, "ok"
+        def transcrever(self, audio, idioma="pt"): raise TypeError("bug")
+
     class Ok(Motor):
         nome = "ok"
         def disponivel(self): return True, "ok"
@@ -62,8 +67,11 @@ def test_fallback_automatico(monkeypatch, tmp_path):
 
     monkeypatch.setitem(transcricao.MOTORES, "falha", lambda **kw: Falha())
     monkeypatch.setitem(transcricao.MOTORES, "ok", lambda **kw: Ok())
-    t = transcricao.transcrever(tmp_path / "x.wav", ["falha", "ok"], alinhar=False, refinar_bordas=False)
+    monkeypatch.setitem(transcricao.MOTORES, "quebra", lambda **kw: Quebra())
+    t = transcricao.transcrever(tmp_path / "x.wav", ["falha", "quebra", "ok"], alinhar=False,
+                                refinar_bordas=False)
     assert t.motor == "ok" and any("sem cota" in o for o in t.observacoes)
+    assert any("TypeError" in o for o in t.observacoes)
 
 
 def test_original_protegido(tmp_path):

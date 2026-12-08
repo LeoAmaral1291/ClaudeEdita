@@ -58,6 +58,10 @@ def transcrever(audio: Path, motores: list[str] | str = "auto", alinhar: bool = 
             falhas.append(f"{nome}: {e}")
             log.warning("motor %s indisponível (%s); tentando o próximo", nome, e)
             continue
+        except Exception as e:  # erro inesperado: não derruba o editor, usa o próximo
+            falhas.append(f"{nome}: erro inesperado {type(e).__name__}: {e}")
+            log.exception("motor %s falhou; tentando o próximo", nome)
+            continue
         t.observacoes += [f"pulado {f}" for f in falhas]
         if alinhar and not t.alinhada:
             from .alinhamento import alinhar as _alinhar
