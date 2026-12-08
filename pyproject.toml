@@ -1,0 +1,45 @@
+[project]
+name = "claudeedita"
+version = "0.1.0"
+description = "Editor inteligente de vídeos verticais com IA para o Claude Code"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "httpx>=0.27",          # motor Groq (API HTTP)
+    "keyring>=25",          # chaves no Gerenciador de Credenciais do Windows
+    "faster-whisper>=1.2",  # motor local
+]
+
+[project.optional-dependencies]
+# WhisperX: motor completo + alinhamento wav2vec2 (puxa PyTorch)
+whisperx = ["whisperx>=3.8", "torch>=2.8,<2.9", "torchaudio>=2.8,<2.9"]
+
+[project.scripts]
+claudeedita = "claudeedita.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+# PyTorch para CPU por padrão; o instalador Windows troca para CUDA se achar GPU NVIDIA.
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchaudio = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/claudeedita"]
+
+[tool.uv]
+environments = [
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+]

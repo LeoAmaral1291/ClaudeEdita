@@ -1,0 +1,71 @@
+"""Motores de transcrição intercambiáveis + seleção automática com reserva local.
+
+Para acrescentar um motor novo: crie uma subclasse de `Motor` e registre-a em
+`MOTORES`. Nenhuma outra parte do editor precisa mudar.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+from .base import Motor, MotorIndisponivel
+from .faster_whisper_motor import FasterWhisperMotor
+from .groq_motor import GroqMotor
+from .modelo import Palavra, Segmento, Transcricao
+from .whisperx_motor import WhisperXMotor
+
+log = logging.getLogger(__name__)
+
+# nome na configuração -> fábrica
+MOTORES = {
+    "groq": lambda **kw: GroqMotor("whisper-large-v3", kw.get("arquivo_cota")),
+    "groq-turbo": lambda **kw: GroqMotor("whisper-large-v3-turbo", kw.get("arquivo_cota")),
+    "local-turbo": lambda **kw: FasterWhisperMotor("large-v3-turbo", kw.get("pasta_modelos")),
+    "local-large": lambda **kw: FasterWhisperMotor("large-v3", kw.get("pasta_modelos")),
+    "whisperx-turbo": lambda **kw: WhisperXMotor("large-v3-turbo", kw.get("pasta_modelos")),
+    "whisperx-large": lambda **kw: WhisperXMotor("large-v3", kw.get("pasta_modelos")),
+}
+
+# Modo "auto": nuvem rápida primeiro, depois locais. O último sempre roda offline.
+ORDEM_AUTO = ["groq", "local-turbo"]
+
+
+def criar(nome: str, **kw) -> Motor:
+    if nome not in MOTORES:
+        raise ValueError(f"motor desconhecido: {nome}. Opções: {', '.join(MOTORES)}")
+    return MOTORES[nome](**kw)
+
+
+def transcrever(audio: Path, motores: list[str] | str = "auto", alinhar: bool = True,
+                idioma: str = "pt", **kw) -> Transcricao:
+    """Tenta cada motor em ordem; se um estiver indisponível, passa ao próximo.
+
+    Com `alinhar=True`, os tempos de palavra são refeitos localmente com
+    wav2vec2 (o WhisperX já faz isso por conta própria).
+    """
+    ordem = ORDEM_AUTO if motores == "auto" else ([motores] if isinstance(motores, str) else motores)
+    falhas = []
+    for nome in ordem:
+        motor = criar(nome, **kw)
+        ok, motivo = motor.disponivel()
+        if not ok:
+            falhas.append(f"{nome}: {motivo}")
+            continue
+        try:
+            t = motor.transcrever(audio, idioma)
+        except MotorIndisponivel as e:
+            falhas.append(f"{nome}: {e}")
+            log.warning("motor %s indisponível (%s); tentando o próximo", nome, e)
+            continue
+        t.observacoes += [f"pulado {f}" for f in falhas]
+        if alinhar and not t.alinhada:
+            from .alinhamento import alinhar as _alinhar
+
+            t = _alinhar(t, audio)
+        return t
+    raise MotorIndisponivel("nenhum motor disponível: " + "; ".join(falhas))
+
+
+__all__ = ["Motor", "MotorIndisponivel", "MOTORES", "Palavra", "Segmento", "Transcricao",
+           "criar", "transcrever"]

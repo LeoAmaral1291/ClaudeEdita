@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+projetos/
+modelos/
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.ogg
+.pytest_cache/
