@@ -1,0 +1,83 @@
+# GERADO por ferramentas/gerar_manifesto.py — não edite à mão.
+# Impressões digitais SHA-256 de revisões FIXAS das fontes oficiais.
+versao_manifesto = 1
+
+[[modelo]]
+nome = "faster-whisper-large-v3"
+descricao = "Motor local principal (faster-whisper large-v3)"
+repositorio = "Systran/faster-whisper-large-v3"
+revisao = "edaa852ec7e145841d8ffdb056a99866b5f0a478"
+
+[[modelo.arquivo]]
+caminho = "config.json"
+sha256 = "a9306624f5ec14270a014b647e5c316b6e03a662c369758d1b90697a7b0655b9"
+tamanho = 2394
+origem_hash = "medido"
+
+[[modelo.arquivo]]
+caminho = "model.bin"
+sha256 = "69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1"
+tamanho = 3087284237
+origem_hash = "lfs"
+
+[[modelo.arquivo]]
+caminho = "preprocessor_config.json"
+sha256 = "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711"
+tamanho = 340
+origem_hash = "medido"
+
+[[modelo.arquivo]]
+caminho = "tokenizer.json"
+sha256 = "6d8cbd7cd0d8d5815e478dac67b85a26bbe77c1f5e0c6d76d1ce2abc0e5f21ca"
+tamanho = 2480617
+origem_hash = "medido"
+
+[[modelo.arquivo]]
+caminho = "vocabulary.json"
+sha256 = "c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1"
+tamanho = 1068114
+origem_hash = "medido"
+
+[[modelo]]
+nome = "wav2vec2-portugues"
+descricao = "Alinhador de palavras em português (wav2vec2)"
+repositorio = "jonatasgrosman/wav2vec2-large-xlsr-53-portuguese"
+revisao = "634ac655299bcdc46c83bc01da9bab52d2987e4f"
+
+[[modelo.arquivo]]
+caminho = "config.json"
+sha256 = "ea1d581f043b854671b11d6b7db606e1ec5aafbfdd6b964c3f2f5975e335761c"
+tamanho = 1777
+origem_hash = "medido"
+
+[[modelo.arquivo]]
+caminho = "preprocessor_config.json"
+sha256 = "ca5999a45e98bb76ea87a461ba28a23ad32a5bb9f733b8e0f6546ff38b6c612d"
+tamanho = 262
+origem_hash = "medido"
+
+[[modelo.arquivo]]
+caminho = "pytorch_model.bin"
+sha256 = "c244caf8395a0c333bdc877e7b62ce5efea12ad8cfec0851c0fe6efb844b834e"
+tamanho = 1262122456
+origem_hash = "lfs"
+
+[[modelo.arquivo]]
+caminho = "special_tokens_map.json"
+sha256 = "bb7068de1150661a10b55f9e4b12a0e77af8bf91f5e45e1b58afaf1d0e17f675"
+tamanho = 85
+origem_hash = "medido"
+
+[[modelo.arquivo]]
+caminho = "vocab.json"
+sha256 = "66b0813833e1536fb028f675e10ceda8254e6ee400d8cfd48359f39982190696"
+tamanho = 430
+origem_hash = "medido"
+
+[[arquivo]]
+nome = "nltk-punkt-tab"
+descricao = "Tokenizador de frases (NLTK punkt_tab)"
+url = "https://raw.githubusercontent.com/nltk/nltk_data/550b6625bcef1f2abff2ff770a5a0d272c9c6b2a/packages/tokenizers/punkt_tab.zip"
+sha256 = "e57f64187974277726a3417ca6f181ec5403676c717672eef6a748a7b20e0106"
+tamanho = 4319076
+destino = "dados/nltk/punkt_tab.zip"
