@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from .base import Motor, MotorIndisponivel
+from .base import Motor, MotorIndisponivel, vazamentos_do_prompt
 from .faster_whisper_motor import FasterWhisperMotor
 from .groq_motor import GroqMotor
 from .modelo import Palavra, Segmento, Transcricao
@@ -65,6 +65,10 @@ def transcrever(audio: Path, motores: list[str] | str = "auto", alinhar: bool = 
             log.exception("motor %s falhou; tentando o próximo", nome)
             continue
         t.observacoes += [f"pulado {f}" for f in falhas]
+        for seg in t.segmentos:  # proteção contra alucinação induzida pelo prompt
+            if vaz := vazamentos_do_prompt(seg.texto):
+                t.observacoes.append(
+                    f"ALERTA: possível texto inventado em {seg.inicio:.1f}s (copiado do prompt): {vaz[0]}")
         if alinhar and not t.alinhada:
             from .alinhamento import alinhar as _alinhar
 

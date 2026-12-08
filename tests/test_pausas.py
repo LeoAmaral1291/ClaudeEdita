@@ -1,0 +1,37 @@
+import wave
+
+import numpy as np
+
+from claudeedita.analise.pausas import detectar, sonoridade
+from claudeedita.transcricao import Palavra, Segmento, Transcricao
+
+SR = 16000
+
+
+def _wav(tmp_path, onda):
+    f = tmp_path / "a.wav"
+    with wave.open(str(f), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes((np.clip(onda, -1, 1) * 32767).astype(np.int16).tobytes())
+    return f
+
+
+def test_sonoridade_voz_x_ruido():
+    t = np.arange(SR) / SR
+    voz = 0.3 * np.sin(2 * np.pi * 150 * t)  # tom de 150 Hz (como voz)
+    ruido = 0.3 * np.random.default_rng(0).standard_normal(SR)  # como respiração
+    assert sonoridade(voz, 0, 1) > 0.9 and sonoridade(ruido, 0, 1) < 0.2
+
+
+def test_detecta_hesitacao_nao_transcrita_e_pausa(tmp_path):
+    t = np.arange(4 * SR) / SR
+    onda = np.zeros_like(t)
+    for a, b in [(0.2, 0.8), (1.5, 1.9), (2.8, 3.4)]:  # fala, "ééé" sem texto, fala
+        m = (t >= a) & (t < b)
+        onda[m] = 0.3 * np.sin(2 * np.pi * 140 * t[m])
+    tr = Transcricao("x", "pt", 4, 0, [Segmento("a b", 0, 4, [Palavra("Então", 0.2, 0.8),
+                                                                Palavra("isso.", 2.8, 3.4)])])
+    oc = detectar(tr, _wav(tmp_path, onda))
+    assert any(o.tipo == "fala_nao_transcrita" and o.classe == "sonora"
+               and 1.4 < o.inicio < 1.6 for o in oc)
+    assert any(o.tipo == "pausa" and o.classe == "excessiva" for o in oc)

@@ -72,6 +72,9 @@ class FasterWhisperMotor(Motor):
             language=idioma,
             word_timestamps=True,
             initial_prompt=PROMPT_HESITACOES,
+            # Sem isto o prompt só vale para a 1ª janela de 30 s (por causa de
+            # condition_on_previous_text=False); hotwords entram em TODA janela.
+            hotwords=PROMPT_HESITACOES,
             vad_filter=True,  # Silero VAD embutido: ignora silêncios longos
             vad_parameters={"min_silence_duration_ms": 500},
             condition_on_previous_text=False,  # evita repetições "alucinadas"

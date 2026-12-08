@@ -7,12 +7,26 @@ from pathlib import Path
 
 from .modelo import Transcricao
 
-# O Whisper costuma "limpar" a fala e omitir hesitações. Um prompt inicial
-# cheio delas faz o modelo transcrevê-las, o que o editor precisa para cortá-las.
+# O Whisper costuma "limpar" a fala: omite hesitações e troca "tava" por
+# "estava", "pra" por "para". Um prompt inicial escrito do jeito que as pessoas
+# falam faz o modelo transcrever a fala ORIGINAL. Validado com vídeo real
+# (Etapa 1A): sem prompt a Groq formalizou 100% e apagou 26 palavras.
 PROMPT_HESITACOES = (
-    "Ãh, então, é... eu, eu acho que, hum, tipo assim, né? "
-    "Ah, hã, a gente, a gente vai, ãhn, falar sobre isso."
+    "Ãh, então, é... eu, eu acho que, hum, tipo assim, né? A gente tava, tava indo pra lá, tá? "
+    "Ah, hã, é que, ãhn, pra mim tá bom."
 )
+
+
+def vazamentos_do_prompt(texto: str, n: int = 4) -> list[str]:
+    """Trechos de n+ palavras copiados do prompt (alucinação em áudio confuso)."""
+    import re
+
+    def palavras(t: str) -> list[str]:
+        return re.findall(r"\w+", t.lower())
+
+    p, t = palavras(PROMPT_HESITACOES), palavras(texto)
+    gramas = {tuple(p[i : i + n]) for i in range(len(p) - n + 1)}
+    return [" ".join(t[i : i + n]) for i in range(len(t) - n + 1) if tuple(t[i : i + n]) in gramas]
 
 
 class MotorIndisponivel(RuntimeError):

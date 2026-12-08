@@ -111,3 +111,9 @@ def test_bordas_aparam_silencio(tmp_path):
     t = Transcricao("x", "pt", 3, 0, [Segmento("oi", 0.3, 2.5, [Palavra("oi", 0.3, 2.5)])])
     p = refinar(t, wav).palavras[0]
     assert p.inicio == pytest.approx(0.5, abs=0.02) and p.fim == pytest.approx(1.0, abs=0.02)
+
+
+def test_vazamento_do_prompt():
+    from claudeedita.transcricao.base import vazamentos_do_prompt
+    assert vazamentos_do_prompt("E a gente tava indo pra lá, tá?")  # copiado do prompt
+    assert not vazamentos_do_prompt("a gente tava exportando algodão pra Inglaterra")  # fala real
