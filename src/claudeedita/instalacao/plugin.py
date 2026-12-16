@@ -119,6 +119,9 @@ Comando do editor (use a forma do seu terminal; caminhos sempre entre aspas):
    mostra "Projeto: <pasta>". Guarde essa pasta: todos os comandos seguintes recebem ela.
 3. Leia INTEIRO o arquivo `<projeto>/trabalho/roteiro.txt`: cada palavra tem um número
    (`120:tava`), com pausas (⏸), sons sem palavra (♪) e as marcações da fala no fim.
+   Se o roteiro começar com ALERTA de fala não transcrita, conte ao usuário antes de
+   seguir: essa parte não aparece no roteiro. Ele pode querer transcrever de novo com
+   `preparar "<vídeo>" --motor groq` (se tiver chave) ou seguir sem ela.
 4. Escolha os trechos e grave `<projeto>/trabalho/edicao.json` (UTF-8), assim:
    ```json
    {{"titulo": "frase curta sobre o tema",

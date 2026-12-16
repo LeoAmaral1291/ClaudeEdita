@@ -15,6 +15,8 @@ from pathlib import Path
 from ..analise import disfluencias, pausas
 from ..transcricao import Transcricao
 
+VOZ_SEM_TEXTO_ALERTA = 3.0  # segundos de voz sem palavra entre duas palavras
+
 ROTULOS = {
     "candidato_a_corte": "candidato a corte",
     "avaliar": "avaliar",
@@ -63,6 +65,7 @@ def texto_roteiro(t: Transcricao, marcas: list[dict]) -> str:
         "",
     ]
     pausas_depois: dict[int, list[str]] = {}
+    voz_depois: dict[int, float] = {}
     for m in marcas:
         k = m.get("depois_da_palavra")
         if k is None:
@@ -71,6 +74,20 @@ def texto_roteiro(t: Transcricao, marcas: list[dict]) -> str:
             pausas_depois.setdefault(k, []).append(f"⏸{m['fim'] - m['inicio']:.1f}")
         else:
             pausas_depois.setdefault(k, []).append(f"♪{m['fim'] - m['inicio']:.1f}")
+            voz_depois[k] = voz_depois.get(k, 0.0) + m["fim"] - m["inicio"]
+    # muito som de voz entre duas palavras = provavelmente fala que o motor não transcreveu
+    alertas = []
+    for k, voz in sorted(voz_depois.items()):
+        if voz < VOZ_SEM_TEXTO_ALERTA or k + 1 >= len(ps):
+            continue
+        vao = ps[k + 1].inicio - ps[k].fim
+        pausas_depois[k] = [f"⚠[{vao:.1f}s sem texto, {voz:.1f}s com voz: fala não transcrita?]"]
+        alertas.append(f"- entre #{k} e #{k + 1} ({_mmss(ps[k].fim)}–{_mmss(ps[k + 1].inicio)}): "
+                       f"{voz:.1f}s de voz sem nenhuma palavra transcrita")
+    if alertas:
+        linhas += ["ALERTA: o motor pode ter deixado fala sem transcrever (o roteiro não a mostra).",
+                   "Avise o usuário; transcrever de novo com outro motor (ex.: --motor groq) "
+                   "pode recuperar essa parte.", *alertas, ""]
     k = 0
     for s in t.segmentos:
         if not s.palavras:

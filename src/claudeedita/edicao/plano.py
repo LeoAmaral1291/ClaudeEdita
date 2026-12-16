@@ -133,6 +133,8 @@ class Cortador:
         p = self.ps[i]
         limite = self.ps[i - 1].fim if i > 0 else 0.0
         a = max(limite, p.inicio - BUSCA)
+        if a >= p.inicio:  # palavras coladas ou sobrepostas: corta no começo da palavra
+            return round(p.inicio, 3)
         return self._vale(a, p.inicio, max(a, p.inicio - FOLGA))
 
     def depois(self, j: int) -> float:
@@ -140,6 +142,8 @@ class Cortador:
         p = self.ps[j]
         limite = self.ps[j + 1].inicio if j + 1 < len(self.ps) else self.total
         b = min(limite, p.fim + BUSCA)
+        if b <= p.fim:
+            return round(p.fim, 3)
         return self._vale(p.fim, b, min(b, p.fim + FOLGA))
 
     def sobre_voz(self, t: float) -> bool:
@@ -180,35 +184,48 @@ def calcular(t: Transcricao, onda: np.ndarray, ed: dict, marcas: list[dict] | No
 
     # 2) pedaços: trechos, partidos nas pausas excessivas (que viram 0,5 s)
     partidos: set[int] = set()  # palavras depois das quais uma pausa foi encurtada
+
+    def encurtar_pausa(w: int) -> tuple[float, float] | None:
+        """Pontos de corte que deixam 0,5 s da pausa depois de #w (ou None)."""
+        pausa = ps[w + 1].inicio - ps[w].fim
+        if not (encurtar and pausa >= PAUSA_EXCESSIVA):
+            return None
+        meio = (ps[w].fim + ps[w + 1].inicio) / 2
+        fim_a = min(ps[w].fim + PAUSA_MANTIDA / 2, meio)
+        ini_b = max(ps[w + 1].inicio - PAUSA_MANTIDA / 2, meio)
+        if not (cort.silencioso(fim_a) and cort.silencioso(ini_b)):
+            plano.avisos.append(f"pausa de {pausa:.1f}s depois de #{w} não foi encurtada: "
+                                "há som no meio dela (ouça antes de decidir)")
+            return None
+        plano.pausas_encurtadas.append(
+            f"depois de #{w} \"{ps[w].texto.strip()}\": {pausa:.1f}s → {PAUSA_MANTIDA:.1f}s")
+        return round(fim_a, 3), round(ini_b, 3)
     for tr in ed["trechos"]:
         a, papel = tr["de"], str(tr.get("papel") or "")
         inicio = cort.antes(a)
         for w in range(tr["de"], tr["ate"]):
-            pausa = ps[w + 1].inicio - ps[w].fim
-            if not (encurtar and pausa >= PAUSA_EXCESSIVA):
+            pontos = encurtar_pausa(w)
+            if pontos is None:
                 continue
-            meio = (ps[w].fim + ps[w + 1].inicio) / 2
-            fim_a = min(ps[w].fim + PAUSA_MANTIDA / 2, meio)
-            ini_b = max(ps[w + 1].inicio - PAUSA_MANTIDA / 2, meio)
-            if not (cort.silencioso(fim_a) and cort.silencioso(ini_b)):
-                plano.avisos.append(f"pausa de {pausa:.1f}s depois de #{w} não foi encurtada: "
-                                    "há som no meio dela (ouça antes de decidir)")
-                continue
-            plano.pedacos.append(Pedaco(a, w, inicio, round(fim_a, 3), papel))
+            fim_a, ini_b = pontos
+            plano.pedacos.append(Pedaco(a, w, inicio, fim_a, papel))
             partidos.add(w)
-            plano.pausas_encurtadas.append(
-                f"depois de #{w} \"{ps[w].texto.strip()}\": {pausa:.1f}s → {PAUSA_MANTIDA:.1f}s")
-            a, inicio = w + 1, round(ini_b, 3)
+            a, inicio = w + 1, ini_b
         plano.pedacos.append(Pedaco(a, tr["ate"], inicio, cort.depois(tr["ate"]), papel))
 
-    # 3) pedaços contínuos no original viram um só (sem corte desnecessário)
+    # 3) pedaços contínuos no original viram um só (sem corte desnecessário); entre
+    #    trechos vizinhos, uma pausa excessiva também é encurtada
     juntos: list[Pedaco] = []
     for p in plano.pedacos:
         q = juntos[-1] if juntos else None
         if q and p.de == q.ate + 1 and q.ate not in partidos:
-            q.ate, q.fim = p.ate, p.fim
-        else:
-            juntos.append(p)
+            pontos = encurtar_pausa(q.ate)
+            if pontos is None:
+                q.ate, q.fim = p.ate, p.fim
+                continue
+            q.fim, p.inicio = pontos
+            partidos.add(q.ate)
+        juntos.append(p)
     plano.pedacos = juntos
 
     # 4) cortes sobre a voz e ordem
@@ -266,6 +283,13 @@ def calcular(t: Transcricao, onda: np.ndarray, ed: dict, marcas: list[dict] | No
             else:
                 plano.removidos.append(f"trecho omitido: #{a}–#{b} ({len(g)} palavras, {dur:.0f}s) "
                                        f"\"{_frase(ps, a, b)}\"")
+
+        if incluidas[0] > 0:
+            plano.removidos.append(f"antes do primeiro trecho: #0–#{incluidas[0] - 1} "
+                                   f"({incluidas[0]} palavras) não entram")
+        if incluidas[-1] < len(ps) - 1:
+            plano.removidos.append(f"depois do último trecho: #{incluidas[-1] + 1}–#{len(ps) - 1} "
+                                   f"({len(ps) - 1 - incluidas[-1]} palavras) não entram")
 
     # 7) começo e fim da história
     if plano.pedacos:

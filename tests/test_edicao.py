@@ -307,14 +307,16 @@ def test_previa_e_exportacao_de_ponta_a_ponta(projeto_sintetico, monkeypatch):
     f = rosto.sondar(res.arquivo)
     assert (f.largura, f.altura, f.tem_audio) == (540, 960, True)
     pl = plano.Plano.carregar(p.trabalho / "plano.json")
-    assert abs(f.duracao - pl.duracao) < 0.25
+    assert abs(f.duracao - res.duracao) < 0.15
+    # cortes alinhados ao quadro, sempre para fora da palavra: até 1 quadro por ponta
+    assert 0 <= res.duracao - pl.duracao <= 2 * len(pl.pedacos) / 15 + 0.01
     assert (p.saida / "previa_quadros.jpg").stat().st_size > 1000
     assert "quadro central" in res.rosto  # sem modelo: centro, com aviso
     final = fluxo.exportar(p, avisar=lambda m: None)
     g = rosto.sondar(final.arquivo)
     assert final.arquivo.name == "Teste_ponta_a_ponta_9x16.mp4"
     assert (g.largura, g.altura, g.tem_audio) == (1080, 1920, True)
-    assert abs(g.duracao - pl.duracao) < 0.25
+    assert abs(g.duracao - final.duracao) < 0.15
     assert not list(p.saida.glob("*.parcial.mp4"))
     assert _hash(p.original) == antes  # o original nunca muda
 
@@ -436,3 +438,17 @@ def test_modelo_de_rosto_em_pasta_com_acento(projeto_sintetico, tmp_path, monkey
     assert (p.trabalho / "rostos_teste.json").is_file()
     frac, _ = an.resumo_rostos([(1.0, 4.0)])
     assert frac == 0.0  # imagem de teste sem rosto: nenhum falso positivo
+
+
+def test_roteiro_alerta_fala_nao_transcrita():
+    """Muita voz entre duas palavras (fala que o motor pulou) vira ALERTA no topo."""
+    _, t = fala_sintetica(16, pausa_longa_em=7, pausa_longa=6.0)
+    k = 7
+    marcas = [{"tipo": "fala_nao_transcrita", "inicio": t.palavras[k].fim + 0.6 + i,
+               "fim": t.palavras[k].fim + 1.4 + i, "depois_da_palavra": k} for i in range(4)]
+    txt = roteiro.texto_roteiro(t, marcas)
+    assert txt.splitlines()[4].startswith("ALERTA")
+    assert f"entre #{k} e #{k + 1}" in txt and "fala não transcrita?" in txt
+    assert "♪0.8" not in txt  # os sons viram um único resumo
+    poucas = roteiro.texto_roteiro(t, marcas[:1])
+    assert "ALERTA" not in poucas and "♪0.8" in poucas

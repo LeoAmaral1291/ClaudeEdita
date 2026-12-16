@@ -78,7 +78,21 @@ def cmd_preparar(args) -> int:
     p = _transcrever_projeto(args)
     r = fluxo.gerar_roteiro(p)
     print(f"Roteiro numerado: {r}\nEscreva o plano em: {p.trabalho / 'edicao.json'}")
+    _alerta_roteiro(r)
     return 0
+
+
+def _alerta_roteiro(r: Path) -> None:
+    """Repete na tela o ALERTA de fala não transcrita, se o roteiro tiver."""
+    linhas = r.read_text(encoding="utf-8").splitlines()
+    for k, linha in enumerate(linhas):
+        if linha.startswith("ALERTA"):
+            print("AVISO " + linha[len("ALERTA: "):])
+            for extra in linhas[k + 1:]:
+                if not extra.strip():
+                    break
+                print("  " + extra)
+            return
 
 
 def _fluxo(args):
@@ -90,7 +104,9 @@ def _fluxo(args):
 
 def cmd_roteiro(args) -> int:
     fluxo, p = _fluxo(args)
-    print(f"Roteiro numerado: {fluxo.gerar_roteiro(p)}")
+    r = fluxo.gerar_roteiro(p)
+    print(f"Roteiro numerado: {r}")
+    _alerta_roteiro(r)
     return 0
 
 

@@ -57,8 +57,16 @@ def assinatura(plano: Plano) -> str:
     return hashlib.sha256(json.dumps(cortes).encode()).hexdigest()
 
 
-def _grade(t: float, fps: float) -> float:
-    return round(t * fps) / fps
+def _grade(t: float, fps: float, para_fora: int) -> float:
+    """Alinha o corte a um quadro, sempre para o lado do silêncio (nunca sobre a palavra).
+
+    para_fora = -1 no começo de um pedaço (arredonda para trás), +1 no fim (para frente).
+    """
+    import math
+
+    x = t * fps
+    q = math.floor(x + 1e-6) if para_fora < 0 else math.ceil(x - 1e-6)
+    return max(q, 0) / fps
 
 
 def montar_comando(original: Path, fonte: rosto.Fonte, pedacos: list[tuple[float, float]],
@@ -151,7 +159,8 @@ def renderizar(original: Path, plano: Plano, perfil: Perfil, trabalho: Path, des
     if not fonte.tem_audio:
         raise ErroRender("o vídeo original não tem som")
     # cortes alinhados aos quadros do original: som e imagem com a mesma duração
-    pedacos = [(_grade(p.inicio, fonte.fps), _grade(p.fim, fonte.fps)) for p in plano.pedacos]
+    pedacos = [(_grade(p.inicio, fonte.fps, -1), _grade(p.fim, fonte.fps, +1))
+               for p in plano.pedacos]
     pedacos = [(a, b) for a, b in pedacos if b - a >= 1 / fonte.fps]
     duracao = sum(b - a for a, b in pedacos)
     fps = min(fonte.fps, perfil.fps_max)

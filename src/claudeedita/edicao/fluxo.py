@@ -47,7 +47,8 @@ def resolver_projeto(pasta: str | None, base: Path | None = None) -> Projeto:
 def listar(base: Path | None = None) -> list[tuple[Path, dict]]:
     raiz = base or pasta_base()
     saida = []
-    for d in sorted(raiz.glob("*"), reverse=True):
+    pastas = [d for d in raiz.glob("*") if (d / "projeto.json").is_file()]
+    for d in sorted(pastas, key=lambda d: (d / "projeto.json").stat().st_mtime, reverse=True):
         arq = d / "projeto.json"
         if arq.is_file():
             try:
@@ -92,6 +93,7 @@ def _nome_final(titulo: str) -> str:
 
 
 def previa(p: Projeto, avisar=print) -> render.Resultado:
+    p.conferir_original()  # o original mudou? a transcrição não vale mais: para já
     pl = conferir_plano(p)
     if not pl.ok:
         raise ErroFluxo("o plano tem falhas:\n" + "\n".join(f"FALHA {e}" for e in pl.erros))
@@ -106,6 +108,7 @@ def previa(p: Projeto, avisar=print) -> render.Resultado:
 
 
 def exportar(p: Projeto, avisar=print) -> render.Resultado:
+    p.conferir_original()
     pl = conferir_plano(p)
     if not pl.ok:
         raise ErroFluxo("o plano tem falhas:\n" + "\n".join(f"FALHA {e}" for e in pl.erros))
