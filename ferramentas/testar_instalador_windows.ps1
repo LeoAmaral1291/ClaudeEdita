@@ -133,7 +133,7 @@ if ($proj) {
     Get-Content (Join-Path $pp "trabalho\roteiro.txt") -Encoding utf8 | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
     $tr = Get-Content (Join-Path $pp "trabalho\transcricao.json") -Raw -Encoding utf8 | ConvertFrom-Json
     $n = ($tr.segmentos | ForEach-Object { $_.palavras.Count } | Measure-Object -Sum).Sum
-    $ed = @{ titulo = "Teste do CI: edição"; trechos = @(@{ de = 0; ate = $n - 1; papel = "tudo" }) } | ConvertTo-Json -Depth 5
+    $ed = @{ titulo = "Teste do CI: edição"; trechos = @(@{ de = 0; ate = [int]($n - 1); papel = "tudo" }) } | ConvertTo-Json -Depth 5
     [IO.File]::WriteAllText((Join-Path $pp "trabalho\edicao.json"), $ed, (New-Object Text.UTF8Encoding $false))
     Conferir ((CE plano $pp) -eq 0) "plano válido ($n palavras)"
     Conferir ((CE exportar $pp) -ne 0) "exportar sem prévia é recusado"

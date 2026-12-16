@@ -173,6 +173,7 @@ def test_tirar_marcador_da_fala_pede_confirmacao():
     ('{"trechos": [{"de": 5, "ate": 3}]}', "fora do roteiro"),
     ('{"trechos": [{"de": 0, "ate": 999}]}', "fora do roteiro"),
     ('{"trechos": [{"de": true, "ate": 3}]}', "números de palavra"),
+    ('{"trechos": [{"de": 2.5, "ate": 3}]}', "números de palavra"),
 ])
 def test_edicao_json_com_erro_explica_o_que_corrigir(tmp_path, conteudo, msg):
     arq = tmp_path / "edicao.json"
@@ -452,3 +453,55 @@ def test_roteiro_alerta_fala_nao_transcrita():
     assert "♪0.8" not in txt  # os sons viram um único resumo
     poucas = roteiro.texto_roteiro(t, marcas[:1])
     assert "ALERTA" not in poucas and "♪0.8" in poucas
+
+
+def test_grade_nao_invade_a_palavra_vizinha():
+    """Alinhar o corte ao quadro vai para fora, mas nunca para dentro de outra palavra."""
+    fps = 24.0
+    assert render._grade(1.01, fps, +1) == pytest.approx(25 / 24)  # livre: para frente
+    # a palavra seguinte começa 10 ms depois do corte: para frente a invadiria
+    assert render._grade(1.01, fps, +1, limite=1.02) == pytest.approx(24 / 24)
+    assert render._grade(1.03, fps, -1) == pytest.approx(24 / 24)  # livre: para trás
+    assert render._grade(1.03, fps, -1, limite=1.02) == pytest.approx(25 / 24)
+
+
+@precisa_ffmpeg
+def test_original_sumido_explica_o_que_fazer(projeto_sintetico, monkeypatch, capsys):
+    """Original movido depois do 'preparar': mensagem clara, sem traceback."""
+    p = projeto_sintetico
+    (p.trabalho / "edicao.json").write_text(json.dumps(ed((0, 15), (24, 90))), encoding="utf-8")
+    escondido = p.original.with_name("movido.mp4")
+    p.original.rename(escondido)
+    try:
+        with pytest.raises(fluxo.ErroFluxo, match="não está mais em"):
+            fluxo.previa(p, avisar=lambda m: None)
+        codigo = cli.main(["exportar", str(p.pasta)])
+        assert codigo == 1 and "FALHA o vídeo original não está mais em" in capsys.readouterr().out
+    finally:
+        escondido.rename(p.original)
+
+
+@precisa_ffmpeg
+def test_folha_de_quadros_falhando_nao_perde_a_previa(projeto_sintetico, monkeypatch):
+    p = projeto_sintetico
+    (p.trabalho / "edicao.json").write_text(json.dumps(ed((0, 15), (24, 90))), encoding="utf-8")
+
+    def quebra(*a, **k):
+        raise subprocess.CalledProcessError(1, "ffmpeg")
+
+    monkeypatch.setattr(render, "folha_de_quadros", quebra)
+    avisos = []
+    fluxo.previa(p, avisar=avisos.append)
+    assert any("folha de quadros" in a for a in avisos)
+    pl = plano.Plano.carregar(p.trabalho / "plano.json")
+    feita = json.loads((p.saida / "previa.json").read_text(encoding="utf-8"))
+    assert feita["plano"] == render.assinatura(pl)  # exportar continua liberado
+
+
+def test_numero_de_palavra_gravado_como_decimal_inteiro(tmp_path):
+    """O PowerShell (e outros) gravam 131.0: é o mesmo número de palavra."""
+    arq = tmp_path / "edicao.json"
+    arq.write_text('{"trechos": [{"de": 0.0, "ate": 119.0}]}', encoding="utf-8")
+    ed = plano.ler_edicao(arq, 120)
+    assert ed["trechos"][0] == {"de": 0, "ate": 119}
+    assert all(type(v) is int for v in ed["trechos"][0].values())

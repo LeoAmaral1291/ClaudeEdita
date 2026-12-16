@@ -57,16 +57,33 @@ def assinatura(plano: Plano) -> str:
     return hashlib.sha256(json.dumps(cortes).encode()).hexdigest()
 
 
-def _grade(t: float, fps: float, para_fora: int) -> float:
-    """Alinha o corte a um quadro, sempre para o lado do silêncio (nunca sobre a palavra).
+def _grade(t: float, fps: float, para_fora: int, limite: float | None = None) -> float:
+    """Alinha o corte a um quadro, para o lado do silêncio, sem passar do `limite`.
 
     para_fora = -1 no começo de um pedaço (arredonda para trás), +1 no fim (para frente).
+    `limite` = fim da palavra anterior (começo) ou começo da seguinte (fim): arredondar
+    para fora não pode invadir uma palavra que ficou de fora; aí arredonda para dentro.
     """
     import math
 
     x = t * fps
-    q = math.floor(x + 1e-6) if para_fora < 0 else math.ceil(x - 1e-6)
+    fora = math.floor(x + 1e-6) if para_fora < 0 else math.ceil(x - 1e-6)
+    dentro = math.ceil(x - 1e-6) if para_fora < 0 else math.floor(x + 1e-6)
+    q = fora
+    if limite is not None and (fora / fps < limite - 1e-6 if para_fora < 0
+                               else fora / fps > limite + 1e-6):
+        q = dentro
     return max(q, 0) / fps
+
+
+def _limites(plano: Plano, palavras) -> list[tuple[float | None, float | None]]:
+    """Para cada pedaço: fim da palavra anterior e começo da seguinte no original."""
+    saida = []
+    for p in plano.pedacos:
+        antes = palavras[p.de - 1].fim if palavras and 0 < p.de <= len(palavras) else None
+        depois = palavras[p.ate + 1].inicio if palavras and p.ate + 1 < len(palavras) else None
+        saida.append((antes, depois))
+    return saida
 
 
 def montar_comando(original: Path, fonte: rosto.Fonte, pedacos: list[tuple[float, float]],
@@ -151,7 +168,7 @@ class Resultado:
 
 
 def renderizar(original: Path, plano: Plano, perfil: Perfil, trabalho: Path, destino: Path,
-               avisar=print) -> Resultado:
+               avisar=print, palavras=None) -> Resultado:
     if not plano.ok:
         raise ErroRender("o plano tem falhas; corrija o edicao.json e rode 'plano' de novo")
     inicio = time.perf_counter()
@@ -159,8 +176,8 @@ def renderizar(original: Path, plano: Plano, perfil: Perfil, trabalho: Path, des
     if not fonte.tem_audio:
         raise ErroRender("o vídeo original não tem som")
     # cortes alinhados aos quadros do original: som e imagem com a mesma duração
-    pedacos = [(_grade(p.inicio, fonte.fps, -1), _grade(p.fim, fonte.fps, +1))
-               for p in plano.pedacos]
+    pedacos = [(_grade(p.inicio, fonte.fps, -1, la), _grade(p.fim, fonte.fps, +1, ld))
+               for p, (la, ld) in zip(plano.pedacos, _limites(plano, palavras))]
     pedacos = [(a, b) for a, b in pedacos if b - a >= 1 / fonte.fps]
     duracao = sum(b - a for a, b in pedacos)
     fps = min(fonte.fps, perfil.fps_max)

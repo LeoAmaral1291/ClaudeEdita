@@ -75,6 +75,8 @@ def gerar_roteiro(p: Projeto) -> Path:
 def conferir_plano(p: Projeto) -> mplano.Plano:
     from ..transcricao.faster_whisper_motor import carregar_wav
 
+    if not p.audio.is_file():
+        _conferir_original(p)  # o áudio sai do original: ele precisa existir
     t = _transcricao(p)
     ed = mplano.ler_edicao(p.trabalho / "edicao.json", len(t.palavras))
     marcas = []
@@ -92,23 +94,47 @@ def _nome_final(titulo: str) -> str:
     return f"{base}_9x16.mp4"
 
 
+def _conferir_original(p: Projeto) -> None:
+    """O original ainda está lá e igual? (a transcrição e os cortes dependem dele)"""
+    if not p.original.is_file():
+        raise ErroFluxo(f"o vídeo original não está mais em {p.original}. Volte o arquivo "
+                        "para esse lugar (com o mesmo nome) ou comece de novo com 'preparar'.")
+    p.conferir_original()
+
+
+def _renderizar(p: Projeto, pl: mplano.Plano, perfil, destino: Path, avisar):
+    import subprocess
+
+    try:
+        return render.renderizar(p.original, pl, perfil, p.trabalho, destino, avisar,
+                                 palavras=_transcricao(p).palavras)
+    except (subprocess.CalledProcessError, ValueError) as e:
+        raise ErroFluxo(f"não consegui ler o vídeo original com o FFmpeg ({e}); confira se o "
+                        "arquivo abre num reprodutor de vídeo") from None
+
+
 def previa(p: Projeto, avisar=print) -> render.Resultado:
-    p.conferir_original()  # o original mudou? a transcrição não vale mais: para já
+    _conferir_original(p)  # o original mudou? a transcrição não vale mais: para já
     pl = conferir_plano(p)
     if not pl.ok:
         raise ErroFluxo("o plano tem falhas:\n" + "\n".join(f"FALHA {e}" for e in pl.erros))
     destino = p.caminho_seguro("saida/previa_9x16.mp4")
-    res = render.renderizar(p.original, pl, render.PREVIA, p.trabalho, destino, avisar)
-    render.folha_de_quadros(destino, p.caminho_seguro("saida/previa_quadros.jpg"), res.duracao)
+    res = _renderizar(p, pl, render.PREVIA, destino, avisar)
     (p.saida / "previa.json").write_text(json.dumps({
         "plano": render.assinatura(pl), "duracao": round(res.duracao, 2),
         "criada": datetime.now().isoformat(timespec="seconds")}, indent=1), encoding="utf-8")
-    p.conferir_original()
+    try:
+        render.folha_de_quadros(destino, p.caminho_seguro("saida/previa_quadros.jpg"),
+                                res.duracao)
+    except Exception as e:  # a prévia está pronta; só a imagem de conferência falhou
+        avisar(f"AVISO não consegui gerar a folha de quadros ({type(e).__name__}); "
+               "confira o enquadramento assistindo à prévia")
+    _conferir_original(p)
     return res
 
 
 def exportar(p: Projeto, avisar=print) -> render.Resultado:
-    p.conferir_original()
+    _conferir_original(p)
     pl = conferir_plano(p)
     if not pl.ok:
         raise ErroFluxo("o plano tem falhas:\n" + "\n".join(f"FALHA {e}" for e in pl.erros))
@@ -121,8 +147,8 @@ def exportar(p: Projeto, avisar=print) -> render.Resultado:
         raise ErroFluxo("o plano mudou depois da última prévia. Gere uma prévia nova e peça a "
                         "aprovação do usuário antes de exportar.")
     destino = p.caminho_seguro(f"saida/{_nome_final(pl.titulo)}")
-    res = render.renderizar(p.original, pl, render.FINAL, p.trabalho, destino, avisar)
-    p.conferir_original()
+    res = _renderizar(p, pl, render.FINAL, destino, avisar)
+    _conferir_original(p)
     return res
 
 

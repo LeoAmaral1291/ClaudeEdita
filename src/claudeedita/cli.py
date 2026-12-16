@@ -137,7 +137,8 @@ def _renderizar(args, qual: str) -> int:
     print(f"OK {'Prévia' if qual == 'previa' else 'Vídeo final'}: {res.arquivo}")
     print(f"   {res.duracao:.1f} s | enquadramento: {res.rosto} | feito em {res.segundos:.0f} s")
     if qual == "previa":
-        print(f"   Quadros para conferir o enquadramento: {p.saida / 'previa_quadros.jpg'}")
+        if (p.saida / "previa_quadros.jpg").is_file():
+            print(f"   Quadros para conferir o enquadramento: {p.saida / 'previa_quadros.jpg'}")
         print("   Mostre a prévia ao usuário; exporte só depois que ele aprovar.")
     return 0
 

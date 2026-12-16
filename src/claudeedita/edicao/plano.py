@@ -87,6 +87,17 @@ def _norm(t: str) -> str:
     return re.sub(r"[^\w]+", "", t.lower())
 
 
+def _inteiro(v) -> int | None:
+    """Número de palavra: 42 (ou 42.0, como alguns programas gravam); nada mais."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, int):
+        return v
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    return None
+
+
 def ler_edicao(caminho: Path, n_palavras: int) -> dict:
     """Lê e confere o formato do edicao.json; mensagens claras para o Claude corrigir."""
     if not caminho.is_file():
@@ -100,10 +111,10 @@ def ler_edicao(caminho: Path, n_palavras: int) -> dict:
     for k, tr in enumerate(ed["trechos"], 1):
         if not isinstance(tr, dict):
             raise PlanoInvalido(f"trecho {k}: use {{\"de\": N, \"ate\": M}}")
-        de, ate = tr.get("de"), tr.get("ate")
-        if not (isinstance(de, int) and isinstance(ate, int)) or isinstance(de, bool) \
-                or isinstance(ate, bool):
+        de, ate = _inteiro(tr.get("de")), _inteiro(tr.get("ate"))
+        if de is None or ate is None:
             raise PlanoInvalido(f"trecho {k}: \"de\" e \"ate\" devem ser números de palavra")
+        tr["de"], tr["ate"] = de, ate
         if not 0 <= de <= ate < n_palavras:
             raise PlanoInvalido(f"trecho {k}: palavras #{de}–#{ate} fora do roteiro "
                                 f"(vai de #0 a #{n_palavras - 1})")
