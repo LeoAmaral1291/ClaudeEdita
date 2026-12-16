@@ -1,0 +1,438 @@
+"""Etapas 2–4: roteiro, plano de edição, enquadramento e montagem do vídeo 9:16."""
+
+import json
+import shutil
+import subprocess
+import wave
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from claudeedita import cli
+from claudeedita.edicao import fluxo, plano, render, rosto, roteiro
+from claudeedita.projeto import Projeto
+from claudeedita.transcricao.modelo import Palavra, Segmento, Transcricao
+
+SR = 16000
+TEM_FFMPEG = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
+precisa_ffmpeg = pytest.mark.skipif(not TEM_FFMPEG, reason="FFmpeg não instalado")
+
+
+def fala_sintetica(n_palavras=120, pausa_longa_em=20, pausa_longa=1.6):
+    """Palavras = 0,3 s de 'voz' (tom com harmônicos); silêncio entre elas.
+
+    Frases de 8 palavras terminadas em ponto, com 0,5 s de pausa entre frases.
+    Devolve (onda float32, Transcricao com os tempos exatos).
+    """
+    t, palavras, blocos = 0.25, [], []
+    for k in range(n_palavras):
+        fim_frase = k % 8 == 7
+        texto = ("Começo" if k % 8 == 0 else f"p{k}") + ("." if fim_frase else "")
+        palavras.append(Palavra(texto, round(t, 3), round(t + 0.3, 3), 0.9))
+        blocos.append((t, t + 0.3))
+        t += 0.3 + (0.5 if fim_frase else 0.08)
+        if k == pausa_longa_em:
+            t += pausa_longa
+    onda = np.zeros(int((t + 0.5) * SR), np.float32)
+    for a, b in blocos:
+        i, j = int(a * SR), int(b * SR)
+        x = np.arange(j - i) / SR
+        onda[i:j] = 0.3 * (np.sin(2 * np.pi * 180 * x) + 0.5 * np.sin(2 * np.pi * 360 * x))
+    segs, atual = [], []
+    for p in palavras:
+        atual.append(p)
+        if p.texto.endswith("."):
+            segs.append(Segmento(" ".join(w.texto for w in atual), atual[0].inicio,
+                                 atual[-1].fim, atual))
+            atual = []
+    if atual:
+        segs.append(Segmento(" ".join(w.texto for w in atual), atual[0].inicio,
+                             atual[-1].fim, atual))
+    return onda, Transcricao("teste", "pt", len(onda) / SR, 0.0, segs, alinhada=True)
+
+
+def gravar_wav(onda, arq: Path):
+    with wave.open(str(arq), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes((np.clip(onda, -1, 1) * 32767).astype("<i2").tobytes())
+
+
+def ed(*trechos, **extra):
+    return {"trechos": [{"de": a, "ate": b} for a, b in trechos], **extra}
+
+
+@pytest.fixture(scope="module")
+def fala():
+    return fala_sintetica()
+
+
+# ---------- roteiro ----------
+
+
+def test_roteiro_numera_cada_palavra_e_mostra_pausas(fala, tmp_path):
+    onda, t = fala
+    gravar_wav(onda, tmp_path / "audio.wav")
+    r, a = roteiro.gerar(t, tmp_path / "audio.wav", tmp_path)
+    texto = r.read_text(encoding="utf-8")
+    assert "0:Começo 1:p1 2:p2" in texto
+    assert "119:p119." in texto
+    assert "20:p20 ⏸1.7" in texto  # pausa longa entre #20 e #21
+    marcas = json.loads(a.read_text(encoding="utf-8"))["marcas"]
+    pausa = [m for m in marcas if m["tipo"] == "pausa" and m["classe"] == "excessiva"]
+    assert pausa and pausa[0]["depois_da_palavra"] == 20
+
+
+def test_roteiro_mostra_texto_exato_e_marcacoes():
+    ps = [Palavra(w, i * 0.4, i * 0.4 + 0.3) for i, w in enumerate(
+        "a gente tava tava indo pra lá, né?".split())]
+    t = Transcricao("teste", "pt", 5.0, 0.0, [Segmento("x", 0, 3, ps)])
+    texto = roteiro.texto_roteiro(t, roteiro.analisar(t, None))
+    assert "2:tava 3:tava 4:indo 5:pra 6:lá, 7:né?" in texto
+    assert "#7–#7 marcador (né)" in texto and "→ manter" in texto
+
+
+# ---------- plano ----------
+
+
+def test_cortes_ficam_no_silencio_e_nao_engolem_palavras(fala):
+    onda, t = fala
+    pl = plano.calcular(t, onda, ed((0, 7), (16, 90)))
+    ps = t.palavras
+    assert pl.ok, pl.erros
+    for p in pl.pedacos:
+        assert p.inicio <= ps[p.de].inicio and p.fim >= ps[p.ate].fim
+        assert p.inicio >= (ps[p.de - 1].fim if p.de else 0)
+        if p.ate + 1 < len(ps):
+            assert p.fim <= ps[p.ate + 1].inicio
+    assert not [a for a in pl.avisos if "sobre som de voz" in a]
+
+
+def test_pausa_excessiva_encurtada_nunca_zerada(fala):
+    onda, t = fala
+    pl = plano.calcular(t, onda, ed((16, 100)))
+    assert pl.ok
+    assert len(pl.pedacos) == 2 and pl.pedacos[0].ate == 20 and pl.pedacos[1].de == 21
+    mantida = (pl.pedacos[0].fim - t.palavras[20].fim) + (t.palavras[21].inicio
+                                                         - pl.pedacos[1].inicio)
+    assert abs(mantida - plano.PAUSA_MANTIDA) < 0.02
+    assert pl.pausas_encurtadas and "1.7s → 0.5s" in pl.pausas_encurtadas[0]
+    sem = plano.calcular(t, onda, ed((16, 100), encurtar_pausas=False))
+    assert len(sem.pedacos) == 1 and not sem.pausas_encurtadas
+
+
+def test_trechos_contiguos_viram_um_so_corte(fala):
+    onda, t = fala
+    pl = plano.calcular(t, onda, ed((0, 15), (16, 19), (22, 90)))
+    assert [(p.de, p.ate) for p in pl.pedacos][:1] == [(0, 19)]
+
+
+def test_duracao_e_repeticao_sao_conferidas(fala):
+    onda, t = fala
+    curto = plano.calcular(t, onda, ed((0, 30)))
+    assert not curto.ok and "mínimo é 30s" in curto.erros[0]
+    longo = plano.calcular(t, onda, ed((0, 119)))
+    assert longo.duracao < 90 or not longo.ok
+    rep = plano.calcular(t, onda, ed((0, 60), (50, 100)))
+    assert any("#50" in e and "só pode entrar uma vez" in e for e in rep.erros)
+
+
+def test_plano_lista_o_que_sai_e_avisa(fala):
+    onda, t = fala
+    pl = plano.calcular(t, onda, ed((40, 100), (0, 10), (12, 30)))
+    assert pl.ok, pl.erros
+    assert any("ordem alterada" in a for a in pl.avisos)
+    assert any(r.startswith("corte dentro da fala: #11–#11") for r in pl.removidos)
+    assert any("sai sem estar marcado como tropeço" in a for a in pl.avisos)
+    assert any(r.startswith("trecho omitido: #31–#39") for r in pl.removidos)
+    assert "✂" in pl.texto_final
+    meio = plano.calcular(t, onda, ed((1, 60)))
+    assert any("começa no meio de uma frase" in a for a in meio.avisos)
+    assert any("termina sem fechar a frase" in a for a in meio.avisos)
+    texto = plano.resumo(pl)
+    assert "O QUE SAI DO ORIGINAL" in texto and "TEXTO FALADO NO VÍDEO" in texto
+
+
+def test_tirar_marcador_da_fala_pede_confirmacao():
+    ps = [Palavra(w, i * 0.5, i * 0.5 + 0.3) for i, w in enumerate(
+        ("Eu acho né que " + "isso " * 70 + "fim.").split())]
+    onda = np.zeros(int((len(ps) * 0.5 + 1) * SR), np.float32)
+    for p in ps:
+        onda[int(p.inicio * SR):int(p.fim * SR)] = 0.3
+    t = Transcricao("teste", "pt", len(onda) / SR, 0.0, [Segmento("x", 0, 1, ps)])
+    pl = plano.calcular(t, onda, ed((0, 1), (3, len(ps) - 1)))
+    assert any("sai um marcador da fala (né)" in a for a in pl.avisos)
+
+
+@pytest.mark.parametrize("conteudo, msg", [
+    ("{", "não é um JSON válido"),
+    ('{"trechos": []}', "precisa de"),
+    ('{"trechos": [{"de": "1", "ate": 3}]}', "números de palavra"),
+    ('{"trechos": [{"de": 5, "ate": 3}]}', "fora do roteiro"),
+    ('{"trechos": [{"de": 0, "ate": 999}]}', "fora do roteiro"),
+    ('{"trechos": [{"de": true, "ate": 3}]}', "números de palavra"),
+])
+def test_edicao_json_com_erro_explica_o_que_corrigir(tmp_path, conteudo, msg):
+    arq = tmp_path / "edicao.json"
+    arq.write_text(conteudo, encoding="utf-8")
+    with pytest.raises(plano.PlanoInvalido, match=msg):
+        plano.ler_edicao(arq, 120)
+
+
+def test_edicao_ausente(tmp_path):
+    with pytest.raises(plano.PlanoInvalido, match="Escreva o plano"):
+        plano.ler_edicao(tmp_path / "edicao.json", 10)
+
+
+def test_plano_salva_e_carrega(fala, tmp_path):
+    onda, t = fala
+    pl = plano.calcular(t, onda, ed((0, 60), titulo="Meu título"))
+    pl.salvar(tmp_path / "p.json")
+    de_novo = plano.Plano.carregar(tmp_path / "p.json")
+    assert de_novo == pl and render.assinatura(de_novo) == render.assinatura(pl)
+
+
+# ---------- enquadramento ----------
+
+
+def test_recorte_9x16():
+    assert rosto.recorte_9x16(rosto.Fonte(1920, 1080, 30, 1, True)) == (608, 1080)
+    assert rosto.recorte_9x16(rosto.Fonte(3840, 2160, 30, 1, True)) == (1216, 2160)
+    assert rosto.recorte_9x16(rosto.Fonte(1080, 1920, 30, 1, True)) == (1080, 1920)
+    assert rosto.recorte_9x16(rosto.Fonte(1080, 2400, 30, 1, True)) == (1080, 1920)
+
+
+def test_cache_sabe_o_que_falta():
+    c = rosto.Cache(30, 640, 360)
+    c.marcar(10, 20)
+    c.marcar(30, 40)
+    assert c.faltando(0, 50) == [(0, 9), (21, 29), (41, 50)]
+    c.marcar(21, 29)
+    assert c.intervalos == [[10, 40]] and c.faltando(15, 35) == []
+
+
+def _analisador_falso(tmp_path, rostos, cenas=()):
+    fonte = rosto.Fonte(1920, 1080, 30.0, 60.0, True)
+    an = rosto.Analisador(tmp_path / "v.mp4", fonte, tmp_path / "rostos.json")
+    an.cache.rostos = rostos
+    an.cache.cenas = set(cenas)
+    return an
+
+
+def test_trajetoria_segue_o_rosto_e_salta_no_corte_de_camera(tmp_path):
+    # rosto em 25% da largura até o corte de câmera (amostra 90 = 3 s); depois em 75%
+    rostos = {k: [[0.25 if k < 90 else 0.75, 0.4, 0.1, 0.9]] for k in range(0, 181)}
+    an = _analisador_falso(tmp_path, rostos, cenas=[90])
+    xs = an.trajetoria([(0.0, 6.0)], 30.0, 608)
+    assert len(xs) == 180
+    assert abs(xs[30] - (0.25 * 1920 - 304)) <= 2
+    assert abs(xs[150] - (0.75 * 1920 - 304)) <= 2
+    assert abs(xs[91] - xs[88]) > 800  # salto no corte, sem deslizar
+
+
+def test_trajetoria_suave_sem_tremer_e_sem_rosto_fica_no_centro(tmp_path):
+    rng = np.random.default_rng(1)
+    rostos = {k: [[0.5 + rng.normal(0, 0.01), 0.4, 0.1, 0.9]] for k in range(0, 181)}
+    rostos[60] = [[0.9, 0.4, 0.02, 0.8]]  # falso positivo pequeno e isolado
+    an = _analisador_falso(tmp_path, rostos)
+    xs = np.array(an.trajetoria([(0.0, 6.0)], 30.0, 608))
+    assert np.abs(np.diff(xs)).max() <= 6
+    vazio = _analisador_falso(tmp_path, {})
+    assert set(vazio.trajetoria([(0.0, 2.0)], 30.0, 608)) == {(1920 - 608) // 2 // 2 * 2}
+
+
+def test_plano_aberto_fica_numa_pessoa_so(tmp_path):
+    # duas pessoas; a da esquerda é maior: o quadro fica nela, sem pular entre as duas
+    rostos = {k: [[0.2, 0.5, 0.08, 0.9], [0.8, 0.5, 0.05, 0.9]] for k in range(0, 91)}
+    an = _analisador_falso(tmp_path, rostos)
+    xs = an.trajetoria([(0.0, 3.0)], 30.0, 608)
+    assert max(xs) - min(xs) <= 4 and xs[0] < 300
+
+
+def test_comandos_de_recorte_so_quando_muda():
+    assert rosto.comandos_recorte([10, 10, 12, 12, 12, 14], 30.0) == (
+        "0.0000 crop@quadro x 10;\n0.0667 crop@quadro x 12;\n0.1667 crop@quadro x 14;\n")
+
+
+def test_sem_modelo_de_rosto_avisa(tmp_path, monkeypatch):
+    monkeypatch.delenv("CLAUDEEDITA_MODELO_ROSTO", raising=False)
+    monkeypatch.delenv("CLAUDEEDITA_DADOS", raising=False)
+    an = _analisador_falso(tmp_path, {})
+    assert an.aviso == "modelo de rosto (YuNet) não encontrado"
+    an.analisar([(0, 5)])  # não faz nada, não quebra
+
+
+# ---------- montagem de verdade (FFmpeg) ----------
+
+
+@pytest.fixture(scope="module")
+def projeto_sintetico(tmp_path_factory, fala):
+    """Projeto com vídeo 16:9 sintético (o 'original') e a fala sintética."""
+    if not TEM_FFMPEG:
+        pytest.skip("FFmpeg não instalado")
+    onda, t = fala
+    raiz = tmp_path_factory.mktemp("edição ação")  # acento e espaço no caminho
+    wav = raiz / "fala.wav"
+    gravar_wav(onda, wav)
+    video = raiz / "Vídeo original.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                    f"testsrc2=s=640x360:r=15:d={len(onda) / SR:.2f}", "-i", str(wav),
+                    "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-shortest",
+                    str(video)], check=True)
+    p = Projeto.criar(video, raiz / "Projetos")
+    p.extrair_audio()
+    t.salvar(p.trabalho / "transcricao.json")
+    fluxo.gerar_roteiro(p)
+    return p
+
+
+def _hash(arq: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(arq.read_bytes()).hexdigest()
+
+
+@precisa_ffmpeg
+def test_previa_e_exportacao_de_ponta_a_ponta(projeto_sintetico, monkeypatch):
+    p = projeto_sintetico
+    monkeypatch.delenv("CLAUDEEDITA_MODELO_ROSTO", raising=False)
+    antes = _hash(p.original)
+    (p.trabalho / "edicao.json").write_text(json.dumps(
+        {"titulo": "Teste: ponta a ponta", **ed((0, 15), (24, 90))}), encoding="utf-8")
+    with pytest.raises(fluxo.ErroFluxo, match="ainda não há prévia"):
+        fluxo.exportar(p, avisar=lambda m: None)
+    res = fluxo.previa(p, avisar=lambda m: None)
+    f = rosto.sondar(res.arquivo)
+    assert (f.largura, f.altura, f.tem_audio) == (540, 960, True)
+    pl = plano.Plano.carregar(p.trabalho / "plano.json")
+    assert abs(f.duracao - pl.duracao) < 0.25
+    assert (p.saida / "previa_quadros.jpg").stat().st_size > 1000
+    assert "quadro central" in res.rosto  # sem modelo: centro, com aviso
+    final = fluxo.exportar(p, avisar=lambda m: None)
+    g = rosto.sondar(final.arquivo)
+    assert final.arquivo.name == "Teste_ponta_a_ponta_9x16.mp4"
+    assert (g.largura, g.altura, g.tem_audio) == (1080, 1920, True)
+    assert abs(g.duracao - pl.duracao) < 0.25
+    assert not list(p.saida.glob("*.parcial.mp4"))
+    assert _hash(p.original) == antes  # o original nunca muda
+
+
+@precisa_ffmpeg
+def test_exportar_recusa_plano_mudado_depois_da_previa(projeto_sintetico):
+    p = projeto_sintetico
+    (p.trabalho / "edicao.json").write_text(json.dumps(ed((0, 15), (24, 90))), encoding="utf-8")
+    fluxo.previa(p, avisar=lambda m: None)
+    (p.trabalho / "edicao.json").write_text(json.dumps(ed((0, 15), (24, 95))), encoding="utf-8")
+    with pytest.raises(fluxo.ErroFluxo, match="mudou depois da última prévia"):
+        fluxo.exportar(p, avisar=lambda m: None)
+
+
+@precisa_ffmpeg
+def test_previa_recusa_plano_com_falha(projeto_sintetico):
+    p = projeto_sintetico
+    (p.trabalho / "edicao.json").write_text(json.dumps(ed((0, 10))), encoding="utf-8")
+    with pytest.raises(fluxo.ErroFluxo, match="mínimo é 30s"):
+        fluxo.previa(p, avisar=lambda m: None)
+
+
+@precisa_ffmpeg
+def test_som_e_imagem_sem_estalo_nos_cortes(projeto_sintetico):
+    """O som do vídeo final bate com os pedaços do plano (nada engolido no corte)."""
+    p = projeto_sintetico
+    (p.trabalho / "edicao.json").write_text(json.dumps(ed((0, 15), (24, 90))), encoding="utf-8")
+    res = fluxo.previa(p, avisar=lambda m: None)
+    bruto = subprocess.run(["ffmpeg", "-v", "error", "-i", str(res.arquivo), "-ac", "1", "-ar",
+                            str(SR), "-f", "s16le", "-"], capture_output=True, check=True).stdout
+    x = np.frombuffer(bruto, "<i2").astype(np.float32) / 32768
+    pl = plano.Plano.carregar(p.trabalho / "plano.json")
+    t = Transcricao.carregar(p.trabalho / "transcricao.json")
+    ps = t.palavras
+    # cada palavra do vídeo tem som onde o plano diz que ela está
+    deslocamento = 0.0
+    for ped in pl.pedacos:
+        for w in range(ped.de, ped.ate + 1):
+            a = deslocamento + ps[w].inicio - ped.inicio + 0.05
+            b = deslocamento + ps[w].fim - ped.inicio - 0.05
+            trecho = x[int(a * SR):int(b * SR)]
+            assert len(trecho) and np.sqrt(np.mean(trecho ** 2)) > 0.02, f"palavra #{w} muda"
+        deslocamento += ped.duracao
+
+
+@precisa_ffmpeg
+def test_cli_fluxo_completo(projeto_sintetico, capsys):
+    p = projeto_sintetico
+    base = ["--pasta-projetos", str(p.pasta.parent)]
+    assert cli.main(base + ["roteiro", str(p.pasta)]) == 0
+    (p.trabalho / "edicao.json").write_text(json.dumps(ed((0, 5))), encoding="utf-8")
+    assert cli.main(base + ["plano", str(p.pasta)]) == 1
+    assert "FALHA o vídeo teria" in capsys.readouterr().out
+    (p.trabalho / "edicao.json").write_text(json.dumps(ed((0, 15), (24, 90))), encoding="utf-8")
+    assert cli.main(base + ["plano"]) == 0  # sem pasta: o projeto mais recente
+    assert "OK plano válido" in capsys.readouterr().out
+    assert cli.main(base + ["previa", p.pasta.name]) == 0
+    saida = capsys.readouterr().out
+    assert "OK Prévia:" in saida and "exporte só depois que ele aprovar" in saida
+    assert cli.main(base + ["projetos"]) == 0
+    estado = capsys.readouterr().out  # outro teste do módulo pode já ter exportado
+    assert "[prévia feita]" in estado or "[final pronto]" in estado
+    assert cli.main(base + ["exportar", "nao-existe"]) == 1
+    assert "FALHA não é uma pasta de projeto" in capsys.readouterr().out
+
+
+def test_resolver_projeto_sem_projetos(tmp_path):
+    with pytest.raises(fluxo.ErroFluxo, match="nenhum projeto"):
+        fluxo.resolver_projeto(None, tmp_path)
+    with pytest.raises(fluxo.ErroFluxo, match="não é uma pasta de projeto"):
+        fluxo.resolver_projeto("qualquer", tmp_path)
+
+
+def test_falha_no_alinhamento_nao_perde_a_transcricao(monkeypatch, tmp_path):
+    """Achado no teste real: sem acesso ao modelo de alinhamento, o comando quebrava
+    no fim e jogava fora minutos de transcrição."""
+    from claudeedita import transcricao
+    from claudeedita.transcricao import alinhamento
+    from claudeedita.transcricao.base import Motor
+
+    class Ok(Motor):
+        nome = "ok"
+        def disponivel(self): return True, "ok"
+        def transcrever(self, audio, idioma="pt"):
+            return Transcricao("ok", "pt", 1.0, 0.0, [Segmento("oi", 0, 1, [Palavra("oi", 0, 1)])])
+
+    def quebra(t, audio):
+        raise ValueError("modelo de alinhamento inacessível")
+
+    monkeypatch.setitem(transcricao.MOTORES, "ok", lambda **kw: Ok())
+    monkeypatch.setattr(alinhamento, "alinhar", quebra)
+    t = transcricao.transcrever(tmp_path / "x.wav", ["ok"], alinhar=True, refinar_bordas=False)
+    assert t.texto == "oi" and not t.alinhada
+    assert any("alinhamento fino falhou (ValueError)" in o for o in t.observacoes)
+    onda = np.zeros(SR * 2, np.float32)
+    assert any("não tem o alinhamento fino" in a
+               for a in plano.calcular(t, onda, ed((0, 0))).avisos)
+
+
+YUNET = __import__("os").environ.get("CLAUDEEDITA_YUNET_TESTE", "")
+
+
+@precisa_ffmpeg
+@pytest.mark.skipif(not Path(YUNET or "/nao/existe").is_file(),
+                    reason="modelo YuNet de teste não disponível (CLAUDEEDITA_YUNET_TESTE)")
+def test_modelo_de_rosto_em_pasta_com_acento(projeto_sintetico, tmp_path, monkeypatch):
+    """No Windows a OpenCV não abre caminhos com acento: o modelo é lido pela memória."""
+    pasta = tmp_path / "Edição Ação" / "modelos"
+    pasta.mkdir(parents=True)
+    modelo = pasta / rosto.ARQUIVO_MODELO
+    shutil.copy(YUNET, modelo)
+    monkeypatch.setenv("CLAUDEEDITA_MODELO_ROSTO", str(modelo))
+    p = projeto_sintetico
+    fonte = rosto.sondar(p.original)
+    an = rosto.Analisador(p.original, fonte, p.trabalho / "rostos_teste.json")
+    assert an.aviso == ""
+    an.analisar([(1.0, 4.0)])
+    assert an.cache.intervalos == [[an.amostra(1.0), an.amostra(4.0)]]
+    assert (p.trabalho / "rostos_teste.json").is_file()
+    frac, _ = an.resumo_rostos([(1.0, 4.0)])
+    assert frac == 0.0  # imagem de teste sem rosto: nenhum falso positivo

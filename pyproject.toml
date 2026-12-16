@@ -8,6 +8,7 @@ dependencies = [
     "httpx>=0.27",          # motor Groq (API HTTP)
     "keyring>=25",          # chaves no Gerenciador de Credenciais do Windows
     "faster-whisper>=1.2",  # motor local
+    "opencv-python-headless>=4.10,<5",
 ]
 
 [project.optional-dependencies]

@@ -1,0 +1,104 @@
+"""Etapa 2a: roteiro numerado para o Claude escolher os trechos.
+
+Cada palavra recebe um número fixo (a posição na transcrição). O Claude
+escolhe os trechos citando esses números; assim não há ambiguidade de texto
+nem de tempo. As marcações da Etapa 1A (repetições, hesitações, pausas, fala
+não transcrita) aparecem ao lado, só como informação: nada é removido aqui.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict
+from pathlib import Path
+
+from ..analise import disfluencias, pausas
+from ..transcricao import Transcricao
+
+ROTULOS = {
+    "candidato_a_corte": "candidato a corte",
+    "avaliar": "avaliar",
+    "manter": "manter",
+}
+
+
+def indice_por_tempo(t: Transcricao, inicio: float, fim: float) -> tuple[int, int] | None:
+    """Primeira e última palavra que se sobrepõem ao intervalo [inicio, fim]."""
+    ps = t.palavras
+    idx = [k for k, p in enumerate(ps) if p.fim > inicio + 0.005 and p.inicio < fim - 0.005]
+    if not idx:  # intervalo de duração ~zero: a palavra que o contém
+        idx = [k for k, p in enumerate(ps) if p.inicio <= inicio <= p.fim]
+    return (idx[0], idx[-1]) if idx else None
+
+
+def analisar(t: Transcricao, audio: Path | None) -> list[dict]:
+    """Ocorrências da Etapa 1A com os números das palavras envolvidas."""
+    oc = disfluencias.detectar(t)
+    if audio is not None:
+        oc += pausas.detectar(t, audio)
+    saida = []
+    for o in sorted(oc, key=lambda o: o.inicio):
+        d = asdict(o)
+        faixa = indice_por_tempo(t, o.inicio, o.fim)
+        d["palavras"] = list(faixa) if faixa and o.tipo not in ("pausa", "fala_nao_transcrita") else None
+        # pausas e sons sem texto ficam ENTRE palavras: guarda a palavra anterior
+        if o.tipo in ("pausa", "fala_nao_transcrita"):
+            antes = [k for k, p in enumerate(t.palavras) if p.fim <= o.inicio + 0.02]
+            d["depois_da_palavra"] = antes[-1] if antes else None
+        saida.append(d)
+    return saida
+
+
+def _mmss(s: float) -> str:
+    m, r = divmod(s, 60)
+    return f"{int(m):02d}:{r:04.1f}"
+
+
+def texto_roteiro(t: Transcricao, marcas: list[dict]) -> str:
+    ps = t.palavras
+    linhas = [
+        "ROTEIRO NUMERADO (cada palavra tem um número; escolha os trechos por número)",
+        f"Motor: {t.motor} | duração do áudio: {t.duracao_audio:.0f} s | {len(ps)} palavras",
+        "Legenda: ⏸ = pausa (segundos) | ♪ = som de voz sem palavra (hesitação omitida?)",
+        "",
+    ]
+    pausas_depois: dict[int, list[str]] = {}
+    for m in marcas:
+        k = m.get("depois_da_palavra")
+        if k is None:
+            continue
+        if m["tipo"] == "pausa":
+            pausas_depois.setdefault(k, []).append(f"⏸{m['fim'] - m['inicio']:.1f}")
+        else:
+            pausas_depois.setdefault(k, []).append(f"♪{m['fim'] - m['inicio']:.1f}")
+    k = 0
+    for s in t.segmentos:
+        if not s.palavras:
+            continue
+        a, b = k, k + len(s.palavras) - 1
+        partes = []
+        for p in s.palavras:
+            partes.append(f"{k}:{p.texto.strip()}")
+            partes += pausas_depois.get(k, [])
+            k += 1
+        linhas.append(f"[{_mmss(s.palavras[0].inicio)}–{_mmss(s.palavras[-1].fim)}] "
+                      f"(#{a}–#{b}) " + " ".join(partes))
+    linhas += ["", "MARCAÇÕES DA FALA (só informação; nada sai sem decisão do usuário)"]
+    for m in marcas:
+        if m["tipo"] in ("pausa", "fala_nao_transcrita") or not m.get("palavras"):
+            continue
+        a, b = m["palavras"]
+        linhas.append(f"- #{a}–#{b} {m['tipo']} ({m['classe']}): \"{m['texto']}\" → "
+                      f"{ROTULOS.get(m['sugestao'], m['sugestao'])}; {m['motivo']}")
+    return "\n".join(linhas) + "\n"
+
+
+def gerar(t: Transcricao, audio: Path | None, trabalho: Path) -> tuple[Path, Path]:
+    """Grava trabalho/analise.json e trabalho/roteiro.txt."""
+    marcas = analisar(t, audio)
+    analise = trabalho / "analise.json"
+    analise.write_text(json.dumps({"palavras": len(t.palavras), "marcas": marcas},
+                                  ensure_ascii=False, indent=1), encoding="utf-8")
+    roteiro = trabalho / "roteiro.txt"
+    roteiro.write_text(texto_roteiro(t, marcas), encoding="utf-8")
+    return roteiro, analise

@@ -9,6 +9,13 @@
     claudeedita versoes                                  # versões instaladas
     claudeedita desinstalar [--modelos] [--chave-groq]   # usado pelo desinstalador
     claudeedita registrar-plugin                         # liga ao Claude Code
+
+Edição (Etapas 2–4; o Claude escolhe os trechos, o programa executa):
+    claudeedita preparar VIDEO        # projeto + transcrição + roteiro numerado
+    claudeedita plano [PROJETO]       # confere trabalho/edicao.json
+    claudeedita previa [PROJETO]      # prévia 540x960 para o usuário aprovar
+    claudeedita exportar [PROJETO]    # final 1080x1920 (só depois da prévia)
+    claudeedita roteiro [PROJETO] | projetos
 """
 
 from __future__ import annotations
@@ -48,6 +55,11 @@ def texto_com_tempos(t) -> str:
 
 
 def cmd_transcrever(args) -> int:
+    _transcrever_projeto(args)
+    return 0
+
+
+def _transcrever_projeto(args) -> Projeto:
     p = _projeto(args)
     motores = "auto" if args.motor == "auto" else args.motor.split(",")
     t = transcricao.transcrever(p.audio, motores, alinhar=not args.sem_alinhar)
@@ -57,6 +69,85 @@ def cmd_transcrever(args) -> int:
                                                            encoding="utf-8")
     p.conferir_original()
     print(f"Motor usado: {t.motor} ({t.tempo_processamento:.0f} s)\nSalvo em: {destino}")
+    return p
+
+
+def cmd_preparar(args) -> int:
+    from .edicao import fluxo
+
+    p = _transcrever_projeto(args)
+    r = fluxo.gerar_roteiro(p)
+    print(f"Roteiro numerado: {r}\nEscreva o plano em: {p.trabalho / 'edicao.json'}")
+    return 0
+
+
+def _fluxo(args):
+    from .edicao import fluxo
+
+    base = Path(args.pasta_projetos) if args.pasta_projetos else None
+    return fluxo, fluxo.resolver_projeto(getattr(args, "projeto", None), base)
+
+
+def cmd_roteiro(args) -> int:
+    fluxo, p = _fluxo(args)
+    print(f"Roteiro numerado: {fluxo.gerar_roteiro(p)}")
+    return 0
+
+
+def cmd_plano(args) -> int:
+    from .edicao import plano
+
+    fluxo, p = _fluxo(args)
+    print(f"Projeto: {p.pasta}")
+    try:
+        pl = fluxo.conferir_plano(p)
+    except plano.PlanoInvalido as e:
+        print(f"FALHA {e}")
+        return 1
+    print(plano.resumo(pl), end="")
+    return 0 if pl.ok else 1
+
+
+def _renderizar(args, qual: str) -> int:
+    from .edicao import plano, render
+
+    fluxo, p = _fluxo(args)
+    print(f"Projeto: {p.pasta}")
+    try:
+        res = (fluxo.previa if qual == "previa" else fluxo.exportar)(p)
+    except (fluxo.ErroFluxo, plano.PlanoInvalido, render.ErroRender) as e:
+        print(f"FALHA {e}")
+        return 1
+    print(f"OK {'Prévia' if qual == 'previa' else 'Vídeo final'}: {res.arquivo}")
+    print(f"   {res.duracao:.1f} s | enquadramento: {res.rosto} | feito em {res.segundos:.0f} s")
+    if qual == "previa":
+        print(f"   Quadros para conferir o enquadramento: {p.saida / 'previa_quadros.jpg'}")
+        print("   Mostre a prévia ao usuário; exporte só depois que ele aprovar.")
+    return 0
+
+
+def cmd_previa(args) -> int:
+    return _renderizar(args, "previa")
+
+
+def cmd_exportar(args) -> int:
+    return _renderizar(args, "exportar")
+
+
+def cmd_projetos(args) -> int:
+    from .edicao import fluxo
+
+    itens = fluxo.listar(Path(args.pasta_projetos) if args.pasta_projetos else None)
+    for pasta, dados in itens[:20]:
+        final = sorted(pasta.glob("saida/*_9x16.mp4"))
+        estado = ("final pronto" if any("previa" not in f.name for f in final)
+                  else "prévia feita" if (pasta / "saida" / "previa.json").is_file()
+                  else "plano escrito" if (pasta / "trabalho" / "edicao.json").is_file()
+                  else "transcrito" if (pasta / "trabalho" / "transcricao.json").is_file()
+                  else "criado")
+        print(f"{pasta.name}  [{estado}]  {Path(dados.get('original', '')).name}")
+    if not itens:
+        print("nenhum projeto ainda")
     return 0
 
 
@@ -198,8 +289,26 @@ def main(argv: list[str] | None = None) -> int:
     u.add_argument("--chave-groq", action="store_true", help="apaga também a chave da Groq")
     u.set_defaults(f=cmd_desinstalar)
     sub.add_parser("registrar-plugin").set_defaults(f=cmd_registrar_plugin)
+    pr = sub.add_parser("preparar", help="projeto + transcrição + roteiro numerado")
+    pr.add_argument("video")
+    pr.add_argument("--motor", default="auto")
+    pr.add_argument("--sem-alinhar", action="store_true")
+    pr.set_defaults(f=cmd_preparar)
+    for nome, func in (("roteiro", cmd_roteiro), ("plano", cmd_plano), ("previa", cmd_previa),
+                       ("exportar", cmd_exportar)):
+        x = sub.add_parser(nome)
+        x.add_argument("projeto", nargs="?", help="pasta do projeto (padrão: o mais recente)")
+        x.set_defaults(f=func)
+    sub.add_parser("projetos").set_defaults(f=cmd_projetos)
     args = ap.parse_args(argv)
-    return args.f(args)
+    from .edicao.fluxo import ErroFluxo
+    from .projeto import OriginalAlterado
+
+    try:
+        return args.f(args)
+    except (ErroFluxo, OriginalAlterado) as e:
+        print(f"FALHA {e}")
+        return 1
 
 
 if __name__ == "__main__":

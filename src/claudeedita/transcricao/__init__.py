@@ -78,7 +78,13 @@ def transcrever(audio: Path, motores: list[str] | str = "auto", alinhar: bool = 
         if alinhar and not t.alinhada:
             from .alinhamento import alinhar as _alinhar
 
-            t = _alinhar(t, audio)
+            try:
+                t = _alinhar(t, audio)
+            except Exception as e:  # não joga fora a transcrição (minutos de trabalho)
+                log.exception("alinhamento wav2vec2 falhou; mantendo os tempos do motor")
+                t.observacoes.append(
+                    f"ALERTA: alinhamento fino falhou ({type(e).__name__}); tempos de palavra "
+                    "do próprio motor, menos precisos para cortar")
         if refinar_bordas:
             from .bordas import refinar
 

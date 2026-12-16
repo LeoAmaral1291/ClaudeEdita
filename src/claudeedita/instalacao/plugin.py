@@ -1,9 +1,10 @@
-"""Plugin mínimo do ClaudeEdita para o Claude Code (Etapa 1B / M5).
+"""Plugin do ClaudeEdita para o Claude Code (Etapa 1B / M5; edição nas Etapas 2–4).
 
-Comandos:  /claudeedita:diagnostico   e   /claudeedita:transcrever <vídeo>
+Comandos:  /claudeedita:diagnostico, /claudeedita:transcrever <vídeo>,
+           /claudeedita:editar <vídeo> e /claudeedita:exportar [projeto]
 
 O plugin é gerado DENTRO da pasta escolhida (<pasta>/programa/plugin) e só
-contém texto: dois comandos que mandam o Claude rodar o lançador da
+contém texto: comandos (/claudeedita:...) que mandam o Claude rodar o lançador da
 instalação (<pasta>/claudeedita.cmd). É o lançador que acha a versão em uso,
 os modelos e a configuração e mantém caches e temporários dentro da pasta.
 
@@ -31,7 +32,7 @@ log = logging.getLogger("claudeedita.plugin")
 NOME = "claudeedita"
 MARKETPLACE = "claudeedita-local"
 ID = f"{NOME}@{MARKETPLACE}"
-COMANDOS = ("diagnostico", "transcrever")
+COMANDOS = ("diagnostico", "transcrever", "editar", "exportar")
 
 PRIVACIDADE = """\
 ## Privacidade (obrigatório)
@@ -90,9 +91,99 @@ ClaudeEdita instalado em `{pasta}`. Os projetos ficam em `{pasta_projetos}`.
    repetições, gaguejos, hesitações ou falsos começos, não resuma no lugar do texto.
    Se notar repetições ou hesitações, apenas aponte onde estão; nada é removido sem a
    decisão do usuário.
-5. Não corte, não edite e não gere vídeo (a edição ainda não faz parte do editor).
+5. Este comando só transcreve: não corte, não edite e não gere vídeo aqui. Para
+   montar o vídeo vertical, o usuário usa /claudeedita:editar.
    Nunca mova, renomeie ou altere o vídeo original.
 6. Se falhar, mostre a mensagem e sugira rodar /claudeedita:diagnostico.
+
+{privacidade}"""
+
+EDITAR = """\
+---
+description: Edita um vídeo horizontal em UM vídeo vertical 9:16 (30–90 s) com começo, meio e fim; o Claude escolhe os trechos, o usuário aprova a prévia antes do final
+argument-hint: "<caminho do vídeo ou pasta do projeto> [o que o usuário quer destacar]"
+---
+Pedido: $ARGUMENTS
+
+ClaudeEdita instalado em `{pasta}`. Os projetos ficam em `{pasta_projetos}`.
+Você é o EDITOR: escolhe os trechos e explica as escolhas; o programa executa e confere.
+Comando do editor (use a forma do seu terminal; caminhos sempre entre aspas):
+- Git Bash: `"{lancador_posix}" <comando> ...`
+- PowerShell: `& "{lancador}" <comando> ...`
+- Prompt de Comando: `"{lancador}" <comando> ...`
+
+## Passo a passo
+1. Se não houver vídeo nem projeto no pedido, pergunte qual é. Para continuar um
+   projeto existente, rode `projetos` e use a pasta dele (pule o passo 2).
+2. Rode `preparar "<vídeo>"` (transcreve; leva alguns minutos, não interrompa). A saída
+   mostra "Projeto: <pasta>". Guarde essa pasta: todos os comandos seguintes recebem ela.
+3. Leia INTEIRO o arquivo `<projeto>/trabalho/roteiro.txt`: cada palavra tem um número
+   (`120:tava`), com pausas (⏸), sons sem palavra (♪) e as marcações da fala no fim.
+4. Escolha os trechos e grave `<projeto>/trabalho/edicao.json` (UTF-8), assim:
+   ```json
+   {{"titulo": "frase curta sobre o tema",
+     "encurtar_pausas": true,
+     "trechos": [
+       {{"de": 16, "ate": 42, "papel": "gancho", "motivo": "por que este trecho abre"}},
+       {{"de": 52, "ate": 98, "papel": "desenvolvimento", "motivo": "..."}},
+       {{"de": 195, "ate": 218, "papel": "fecho", "motivo": "..."}}
+     ]}}
+   ```
+   - "de" e "ate" são números de palavra do roteiro (inclusive). A ordem da lista é a
+     ordem do vídeo.
+   - Duração total de 30 a 90 s: a que a história pedir, sem encher.
+   - Começo, meio e fim: abra com uma frase que prenda a atenção e feche com uma
+     frase que conclua. Mantenha a mensagem original: nunca junte pedaços que mudem
+     o sentido do que a pessoa disse.
+   - Prefira frases inteiras: comece numa palavra com maiúscula e termine em . ? ou !
+   - Fala espontânea fica: "tava", "pra", "né", "tipo" e repetições de ênfase continuam.
+     Só deixe de fora um tropeço marcado como "candidato a corte" se ajudar a fluência;
+     ele aparecerá na lista do que sai, para o usuário decidir.
+5. Rode `plano "<projeto>"`. Corrija toda FALHA (ajuste os trechos e rode de novo).
+   Leia os AVISOS e resolva os que puder (por exemplo, frase que termina pela metade).
+6. Rode `previa "<projeto>"` (alguns minutos). Depois abra a imagem
+   `<projeto>/saida/previa_quadros.jpg` para conferir o enquadramento (rosto no quadro).
+7. Apresente ao usuário, em português:
+   - a duração e cada trecho com o papel e o motivo;
+   - o TEXTO FALADO NO VÍDEO exatamente como o `plano` mostrou (sem corrigir nada);
+   - "O QUE SAI DO ORIGINAL" e os avisos que restarem;
+   - o caminho de `saida/previa_9x16.mp4` para ele assistir.
+   Pergunte se aprova ou o que quer mudar.
+8. Ajustes: edite o edicao.json, rode `plano` e `previa` de novo (o rosto já analisado
+   não é refeito) e mostre de novo.
+9. SÓ depois de o usuário aprovar a prévia de forma explícita, rode `exportar "<projeto>"`
+   e informe o caminho do vídeo final (1080x1920). Se o editor disser que o plano mudou
+   depois da prévia, gere a prévia de novo e peça aprovação outra vez.
+
+## Regras
+- Nunca mova, renomeie ou altere o vídeo original (o editor só o lê).
+- Não gere o vídeo final sem a aprovação explícita da prévia.
+- Não invente falas, legendas ou textos que a pessoa não disse.
+- Se um comando falhar, mostre a mensagem; se parecer problema de instalação, sugira
+  /claudeedita:diagnostico.
+
+{privacidade}"""
+
+EXPORTAR = """\
+---
+description: Gera o vídeo vertical final (1080x1920) de um projeto cuja prévia o usuário já aprovou
+argument-hint: "[pasta do projeto]"
+---
+Pedido: $ARGUMENTS
+
+ClaudeEdita instalado em `{pasta}`. Os projetos ficam em `{pasta_projetos}`.
+
+1. Confirme que o usuário aprovou a prévia deste projeto NESTA conversa. Se não
+   aprovou (ou você não sabe qual prévia ele viu), mostre o caminho da prévia
+   (`saida/previa_9x16.mp4`) e pergunte antes de continuar.
+2. Execute UM comando (sem pasta, o editor usa o projeto mais recente):
+   - Git Bash: `"{lancador_posix}" exportar "<projeto>"`
+   - PowerShell: `& "{lancador}" exportar "<projeto>"`
+   - Prompt de Comando: `"{lancador}" exportar "<projeto>"`
+3. Informe o caminho do vídeo final, a duração e o resumo do enquadramento.
+4. Se o editor recusar porque o plano mudou depois da prévia, use /claudeedita:editar
+   para gerar a prévia nova e pedir a aprovação.
+5. Nunca mova, renomeie ou altere o vídeo original.
 
 {privacidade}"""
 
@@ -118,11 +209,11 @@ def gerar(inst: Path, versao: str) -> Path:
               "lancador": str(lanc), "lancador_posix": lanc.as_posix(),
               "privacidade": PRIVACIDADE}
     manifesto = {"name": NOME, "version": versao,
-                 "description": "Editor de vídeos verticais: diagnóstico da instalação e "
-                                "transcrição fiel à fala espontânea.",
+                 "description": "Editor de vídeos verticais: transcrição fiel à fala "
+                                "espontânea e edição em vídeo 9:16 com o Claude como editor.",
                  "author": {"name": "ClaudeEdita"},
                  "repository": "https://github.com/LeoAmaral1291/ClaudeEdita",
-                 "keywords": ["video", "transcricao", "portugues"]}
+                 "keywords": ["video", "transcricao", "edicao", "vertical", "portugues"]}
     mercado = {"name": MARKETPLACE, "owner": {"name": "ClaudeEdita"},
                "description": "Plugin do ClaudeEdita instalado neste computador",
                "plugins": [{"name": NOME, "source": "./", "version": versao,
@@ -132,9 +223,12 @@ def gerar(inst: Path, versao: str) -> Path:
         ".claude-plugin/marketplace.json": json.dumps(mercado, ensure_ascii=False, indent=2),
         "commands/diagnostico.md": DIAGNOSTICO.format(**campos),
         "commands/transcrever.md": TRANSCREVER.format(**campos),
+        "commands/editar.md": EDITAR.format(**campos),
+        "commands/exportar.md": EXPORTAR.format(**campos),
         "README.md": "# Plugin do ClaudeEdita\n\nGerado pelo instalador em "
-                     f"`{inst}`. Comandos: `/claudeedita:diagnostico` e "
-                     "`/claudeedita:transcrever <vídeo>`.\n",
+                     f"`{inst}`. Comandos: `/claudeedita:diagnostico`, "
+                     "`/claudeedita:transcrever <vídeo>`, `/claudeedita:editar <vídeo>` e "
+                     "`/claudeedita:exportar`.\n",
     }
     for nome, texto in escrever.items():
         (tmp / nome).write_text(texto + ("" if texto.endswith("\n") else "\n"),
@@ -195,8 +289,9 @@ def registrar(inst: Path, versao: str, claude: str | None = None,
         codigo, saida = rodar([claude, "plugin", "update", ID, "--scope", "user"])
     if codigo != 0:
         return Resultado(False, f"O Claude Code não instalou o plugin: {saida[-200:]}")
-    return Resultado(True, "Plugin registrado: no Claude Code, use /claudeedita:diagnostico e "
-                           "/claudeedita:transcrever (abra uma conversa nova).")
+    return Resultado(True, "Plugin registrado: no Claude Code, use /claudeedita:editar, "
+                           "/claudeedita:transcrever e /claudeedita:diagnostico "
+                           "(abra uma conversa nova).")
 
 
 def remover(claude: str | None = None, rodar: Rodar = _rodar) -> Resultado:

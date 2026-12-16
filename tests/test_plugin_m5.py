@@ -42,7 +42,7 @@ class Claude:
 # ---------- geração ----------
 
 
-def test_plugin_gerado_na_pasta_com_os_dois_comandos(tmp_path):
+def test_plugin_gerado_na_pasta_com_os_comandos(tmp_path):
     inst = inst_com_versao(tmp_path)
     pasta = plugin.gerar(inst, "0.1.0")
     assert pasta == inst / "programa" / "plugin"
@@ -50,8 +50,8 @@ def test_plugin_gerado_na_pasta_com_os_dois_comandos(tmp_path):
     assert (man["name"], man["version"]) == ("claudeedita", "0.1.0")
     merc = json.loads((pasta / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
     assert merc["name"] == "claudeedita-local" and merc["plugins"][0]["source"] == "./"
-    assert sorted(p.stem for p in (pasta / "commands").glob("*.md")) == ["diagnostico",
-                                                                         "transcrever"]
+    assert sorted(p.stem for p in (pasta / "commands").glob("*.md")) == [
+        "diagnostico", "editar", "exportar", "transcrever"]  # editar/exportar: Etapas 2–4
 
 
 def test_comandos_usam_o_lancador_da_instalacao(tmp_path):
@@ -61,8 +61,9 @@ def test_comandos_usam_o_lancador_da_instalacao(tmp_path):
     for nome in plugin.COMANDOS:
         t = (pasta / "commands" / f"{nome}.md").read_text(encoding="utf-8")
         assert t.startswith("---\ndescription: ")
-        assert f'"{lanc.as_posix()}" {nome}' in t  # Git Bash
-        assert f'& "{lanc}" {nome}' in t  # PowerShell
+        verbo = "<comando>" if nome == "editar" else nome  # editar usa vários comandos
+        assert f'"{lanc.as_posix()}" {verbo}' in t  # Git Bash
+        assert f'& "{lanc}" {verbo}' in t  # PowerShell
         assert "$ARGUMENTS" in t
 
 
@@ -76,7 +77,7 @@ def test_comandos_protegem_chave_e_fala_espontanea(tmp_path):
     tr = textos["transcrever"]
     assert "EXATAMENTE como foi transcrito" in tr and '"tava", "pra", "né"' in tr
     assert "Nunca mova, renomeie ou altere o vídeo original" in tr
-    assert "Não corte, não edite e não gere vídeo" in tr  # nada da Etapa 2
+    assert "Este comando só transcreve" in tr  # editar é outro comando
     for arq in pasta.rglob("*"):
         if arq.is_file():
             assert "gsk_" not in arq.read_text(encoding="utf-8")

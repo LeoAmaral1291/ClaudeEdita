@@ -1,0 +1,127 @@
+"""Comandos do fluxo de edição (chamados pela linha de comando e pelo plugin).
+
+    preparar VIDEO     projeto + transcrição + roteiro numerado
+    roteiro  [PASTA]   refaz o roteiro a partir da transcrição do projeto
+    plano    [PASTA]   confere trabalho/edicao.json (escrito pelo Claude)
+    previa   [PASTA]   prévia 540x960 + folha de quadros (para aprovação)
+    exportar [PASTA]   vídeo final 1080x1920; só a partir de uma prévia do MESMO plano
+
+Sem PASTA, usa o projeto mais recente.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+
+from ..projeto import OriginalAlterado, Projeto, pasta_base
+from ..transcricao import Transcricao
+from . import plano as mplano
+from . import render, roteiro
+
+
+class ErroFluxo(RuntimeError):
+    pass
+
+
+def resolver_projeto(pasta: str | None, base: Path | None = None) -> Projeto:
+    if pasta:
+        p = Path(pasta)
+        if not (p / "projeto.json").is_file():
+            candidato = (base or pasta_base()) / pasta
+            if (candidato / "projeto.json").is_file():
+                p = candidato
+            else:
+                raise ErroFluxo(f"não é uma pasta de projeto: {pasta}")
+        return Projeto.abrir(p)
+    raiz = base or pasta_base()
+    projetos = sorted((d for d in raiz.glob("*") if (d / "projeto.json").is_file()),
+                      key=lambda d: (d / "projeto.json").stat().st_mtime, reverse=True)
+    if not projetos:
+        raise ErroFluxo(f"nenhum projeto em {raiz}. Comece com: preparar \"<vídeo>\"")
+    return Projeto.abrir(projetos[0])
+
+
+def listar(base: Path | None = None) -> list[tuple[Path, dict]]:
+    raiz = base or pasta_base()
+    saida = []
+    for d in sorted(raiz.glob("*"), reverse=True):
+        arq = d / "projeto.json"
+        if arq.is_file():
+            try:
+                saida.append((d, json.loads(arq.read_text(encoding="utf-8"))))
+            except ValueError:
+                continue
+    return saida
+
+
+def _transcricao(p: Projeto) -> Transcricao:
+    arq = p.trabalho / "transcricao.json"
+    if not arq.is_file():
+        raise ErroFluxo("o projeto ainda não tem transcrição (use 'preparar')")
+    return Transcricao.carregar(arq)
+
+
+def gerar_roteiro(p: Projeto) -> Path:
+    t = _transcricao(p)
+    audio = p.audio if p.audio.is_file() else None
+    r, _ = roteiro.gerar(t, audio, p.trabalho)
+    return r
+
+
+def conferir_plano(p: Projeto) -> mplano.Plano:
+    from ..transcricao.faster_whisper_motor import carregar_wav
+
+    t = _transcricao(p)
+    ed = mplano.ler_edicao(p.trabalho / "edicao.json", len(t.palavras))
+    marcas = []
+    analise = p.trabalho / "analise.json"
+    if analise.is_file():
+        marcas = json.loads(analise.read_text(encoding="utf-8")).get("marcas", [])
+    pl = mplano.calcular(t, carregar_wav(p.extrair_audio()), ed, marcas)
+    pl.salvar(p.trabalho / "plano.json")
+    (p.trabalho / "plano.txt").write_text(mplano.resumo(pl), encoding="utf-8")
+    return pl
+
+
+def _nome_final(titulo: str) -> str:
+    base = re.sub(r"[^\w-]+", "_", titulo.strip())[:50].strip("_") or "video"
+    return f"{base}_9x16.mp4"
+
+
+def previa(p: Projeto, avisar=print) -> render.Resultado:
+    pl = conferir_plano(p)
+    if not pl.ok:
+        raise ErroFluxo("o plano tem falhas:\n" + "\n".join(f"FALHA {e}" for e in pl.erros))
+    destino = p.caminho_seguro("saida/previa_9x16.mp4")
+    res = render.renderizar(p.original, pl, render.PREVIA, p.trabalho, destino, avisar)
+    render.folha_de_quadros(destino, p.caminho_seguro("saida/previa_quadros.jpg"), res.duracao)
+    (p.saida / "previa.json").write_text(json.dumps({
+        "plano": render.assinatura(pl), "duracao": round(res.duracao, 2),
+        "criada": datetime.now().isoformat(timespec="seconds")}, indent=1), encoding="utf-8")
+    p.conferir_original()
+    return res
+
+
+def exportar(p: Projeto, avisar=print) -> render.Resultado:
+    pl = conferir_plano(p)
+    if not pl.ok:
+        raise ErroFluxo("o plano tem falhas:\n" + "\n".join(f"FALHA {e}" for e in pl.erros))
+    try:
+        feita = json.loads((p.saida / "previa.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ErroFluxo("ainda não há prévia deste plano. Gere a prévia, mostre ao usuário e só "
+                        "exporte depois que ele aprovar.") from None
+    if feita.get("plano") != render.assinatura(pl):
+        raise ErroFluxo("o plano mudou depois da última prévia. Gere uma prévia nova e peça a "
+                        "aprovação do usuário antes de exportar.")
+    destino = p.caminho_seguro(f"saida/{_nome_final(pl.titulo)}")
+    res = render.renderizar(p.original, pl, render.FINAL, p.trabalho, destino, avisar)
+    p.conferir_original()
+    return res
+
+
+__all__ = ["ErroFluxo", "OriginalAlterado", "conferir_plano", "exportar", "gerar_roteiro",
+           "listar", "previa", "resolver_projeto"]

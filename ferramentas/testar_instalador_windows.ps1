@@ -85,7 +85,7 @@ if ($claude) {
     Conferir ($lista -match "claudeedita@claudeedita-local") "instalador registrou o plugin no Claude Code"
     $det = & claude plugin details claudeedita@claudeedita-local 2>&1 | Out-String
     Write-Host $det
-    Conferir (($det -match "diagnostico") -and ($det -match "transcrever")) "Claude Code vê os 2 comandos"
+    Conferir (($det -match "diagnostico") -and ($det -match "transcrever") -and ($det -match "editar") -and ($det -match "exportar")) "Claude Code vê os 4 comandos"
     & claude plugin validate --strict $plug | Out-Host
     Conferir ($LASTEXITCODE -eq 0) "plugin válido (validate --strict)"
 } else { Falha "Claude Code não instalado no CI" }
@@ -116,6 +116,37 @@ if ($txt) {
     Conferir (Test-Path (Join-Path $txt.DirectoryName "transcricao.json")) "transcricao.json ao lado"
 }
 Conferir ((Get-FileHash $video).Hash -eq $hashAntes) "vídeo original intacto"
+
+Etapa "Edição: preparar, plano, prévia e vídeo final (o que /claudeedita:editar executa)"
+$ffprobe = Join-Path $prog "ffmpeg\ffprobe.exe"
+function Tamanho($arq) { (& $ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 $arq | Out-String).Trim() }
+Conferir (Test-Path (Join-Path $Pasta "modelos\yunet-rosto\face_detection_yunet_2023mar.onnx")) "modelo de rosto (YuNet) instalado"
+$longo = Join-Path $env:RUNNER_TEMP "Entrevista de teste.mp4"
+& $ffexe -v error -y -f lavfi -i "color=c=gray:s=1280x720:r=30" -stream_loop 3 -i (Join-Path $Pasta "registros\audio-teste.wav") -shortest -c:v libx264 -pix_fmt yuv420p -c:a aac $longo
+$hashLongo = (Get-FileHash $longo).Hash
+Conferir ((CE preparar $longo --motor local-large) -eq 0) "preparar (transcrição + roteiro numerado)"
+$proj = Get-ChildItem (Join-Path $Pasta "Projetos") -Directory | Where-Object { Test-Path (Join-Path $_.FullName "trabalho\roteiro.txt") } |
+    Sort-Object LastWriteTime | Select-Object -Last 1
+Conferir ($null -ne $proj) "projeto com roteiro.txt"
+if ($proj) {
+    $pp = $proj.FullName
+    Get-Content (Join-Path $pp "trabalho\roteiro.txt") -Encoding utf8 | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
+    $tr = Get-Content (Join-Path $pp "trabalho\transcricao.json") -Raw -Encoding utf8 | ConvertFrom-Json
+    $n = ($tr.segmentos | ForEach-Object { $_.palavras.Count } | Measure-Object -Sum).Sum
+    $ed = @{ titulo = "Teste do CI: edição"; trechos = @(@{ de = 0; ate = $n - 1; papel = "tudo" }) } | ConvertTo-Json -Depth 5
+    [IO.File]::WriteAllText((Join-Path $pp "trabalho\edicao.json"), $ed, (New-Object Text.UTF8Encoding $false))
+    Conferir ((CE plano $pp) -eq 0) "plano válido ($n palavras)"
+    Conferir ((CE exportar $pp) -ne 0) "exportar sem prévia é recusado"
+    Conferir ((CE previa $pp) -eq 0) "prévia gerada"
+    $previa = Join-Path $pp "saida\previa_9x16.mp4"
+    Conferir ((Test-Path $previa) -and ((Tamanho $previa) -eq "540,960")) "prévia 540x960"
+    Conferir (Test-Path (Join-Path $pp "saida\previa_quadros.jpg")) "folha de quadros da prévia"
+    Conferir ((CE exportar $pp) -eq 0) "vídeo final exportado depois da prévia"
+    $final = Get-ChildItem (Join-Path $pp "saida") -Filter "*_9x16.mp4" | Where-Object Name -ne "previa_9x16.mp4" | Select-Object -First 1
+    Conferir (($null -ne $final) -and ((Tamanho $final.FullName) -eq "1080,1920")) "final 1080x1920: $($final.Name)"
+    Conferir (-not (Get-ChildItem (Join-Path $pp "saida") -Filter "*.parcial.mp4")) "nenhum arquivo pela metade"
+}
+Conferir ((Get-FileHash $longo).Hash -eq $hashLongo) "vídeo original da edição intacto"
 
 Etapa "Nada novo fora da pasta escolhida"
 Novos "nenhum arquivo ou pasta novo em USERPROFILE, APPDATA, LOCALAPPDATA e TEMP"

@@ -4,6 +4,8 @@ As impressões digitais SHA-256 vêm de uma REVISÃO FIXA de cada fonte:
 - Modelos do Hugging Face: revisão = commit imutável; o SHA-256 dos arquivos
   grandes é o publicado pelo próprio Hugging Face (metadado LFS). Arquivos
   pequenos de texto (config.json etc.) são baixados dessa revisão e medidos.
+  (O YuNet, detector de rosto da OpenCV, vem do repositório oficial da OpenCV
+  no Hugging Face, também numa revisão fixa.)
 - Tokenizador NLTK: arquivo de um commit fixo do repositório oficial.
 - FFmpeg (só Windows): compilação "essentials" da gyan.dev, a fonte para Windows
   indicada em ffmpeg.org/download.html, numa versão fixa. O SHA-256 é o
@@ -38,6 +40,10 @@ MODELOS = [
      ["config.json", "preprocessor_config.json", "pytorch_model.bin",
       "special_tokens_map.json", "vocab.json"],
      "Alinhador de palavras em português (wav2vec2)"),
+    ("yunet-rosto", "opencv/face_detection_yunet",
+     "3cc26e7f1014a5ee5d74a42acee58bafc9d0a310",
+     ["face_detection_yunet_2023mar.onnx"],
+     "Detector de rosto para o enquadramento 9:16 (YuNet, OpenCV, licença MIT)"),
 ]
 
 NLTK_COMMIT = "550b6625bcef1f2abff2ff770a5a0d272c9c6b2a"

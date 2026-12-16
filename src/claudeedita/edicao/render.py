@@ -1,0 +1,191 @@
+"""Etapas 3b e 4: monta o vídeo 9:16 (prévia leve ou final) com o FFmpeg.
+
+Uma única passada do FFmpeg:
+- cada pedaço do plano é lido direto do original (que só é LIDO, nunca escrito),
+  com os cortes alinhados aos quadros do vídeo, para o som não "escorregar";
+- 12 ms de fade no som em cada corte (sem estalo);
+- os pedaços são emendados e o quadro 9:16 segue o rosto (filtro crop
+  comandado por um arquivo de posições);
+- volume padronizado para redes sociais (-14 LUFS);
+- H.264 + AAC em MP4, com o índice no começo (abre rápido no celular).
+
+O arquivo é gravado com outro nome e só renomeado no fim: um vídeo pela
+metade nunca fica com cara de pronto.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import rosto
+from .plano import Plano
+
+log = logging.getLogger(__name__)
+
+FADE = 0.012
+
+
+@dataclass(frozen=True)
+class Perfil:
+    nome: str
+    largura: int
+    altura: int
+    fps_max: float
+    preset: str
+    crf: int
+    audio_kbps: int
+
+
+PREVIA = Perfil("previa", 540, 960, 30, "veryfast", 28, 96)
+FINAL = Perfil("final", 1080, 1920, 60, "medium", 18, 192)
+
+
+class ErroRender(RuntimeError):
+    pass
+
+
+def assinatura(plano: Plano) -> str:
+    """Identifica os cortes do plano (o texto do motivo não conta)."""
+    cortes = [[p.de, p.ate, p.inicio, p.fim] for p in plano.pedacos]
+    return hashlib.sha256(json.dumps(cortes).encode()).hexdigest()
+
+
+def _grade(t: float, fps: float) -> float:
+    return round(t * fps) / fps
+
+
+def montar_comando(original: Path, fonte: rosto.Fonte, pedacos: list[tuple[float, float]],
+                   perfil: Perfil, x0: int, saida: Path, arquivo_cmd: str) -> list[str]:
+    fps = min(fonte.fps, perfil.fps_max)
+    cw, ch = rosto.recorte_9x16(fonte)
+    y0 = (fonte.altura - ch) // 2
+    cmd = ["ffmpeg", "-y", "-v", "error", "-nostdin", "-progress", "pipe:1", "-nostats"]
+    for t0, t1 in pedacos:
+        cmd += ["-ss", f"{t0:.4f}", "-t", f"{t1 - t0:.4f}", "-i", str(original)]
+    partes = []
+    pares = ""
+    for i, (t0, t1) in enumerate(pedacos):
+        dur = t1 - t0
+        partes.append(f"[{i}:v:0]fps={fps},setpts=PTS-STARTPTS[v{i}]")
+        partes.append(f"[{i}:a:0]aresample=48000,asetpts=PTS-STARTPTS,"
+                      f"afade=t=in:d={FADE},afade=t=out:st={max(dur - FADE, 0):.4f}:d={FADE}[a{i}]")
+        pares += f"[v{i}][a{i}]"
+    partes.append(f"{pares}concat=n={len(pedacos)}:v=1:a=1[vc][ac]")
+    partes.append(f"[vc]sendcmd=f={arquivo_cmd},crop@quadro=w={cw}:h={ch}:x={x0}:y={y0},"
+                  f"scale={perfil.largura}:{perfil.altura}:flags=lanczos,setsar=1,"
+                  f"format=yuv420p[vo]")
+    partes.append("[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[ao]")
+    cmd += ["-filter_complex", ";".join(partes), "-map", "[vo]", "-map", "[ao]",
+            "-c:v", "libx264", "-preset", perfil.preset, "-crf", str(perfil.crf),
+            "-profile:v", "high", "-c:a", "aac", "-b:a", f"{perfil.audio_kbps}k", "-ac", "2",
+            "-movflags", "+faststart", "-f", "mp4", str(saida)]
+    return cmd
+
+
+def _rodar(cmd: list[str], cwd: Path, duracao: float, log_arq: Path, avisar) -> None:
+    with log_arq.open("w", encoding="utf-8", errors="replace") as err:
+        proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=err, text=True,
+                                encoding="utf-8", errors="replace", **rosto._sem_janela())
+        proximo = 0.1
+        for linha in proc.stdout:
+            if linha.startswith("out_time_us=") and duracao > 0:
+                try:
+                    feito = int(linha.split("=", 1)[1]) / 1e6 / duracao
+                except ValueError:
+                    continue
+                if feito >= proximo:
+                    avisar(f"  montando: {min(feito, 1):.0%}")
+                    proximo += 0.1
+        codigo = proc.wait()
+    if codigo != 0:
+        fim = log_arq.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-5:]
+        raise ErroRender("o FFmpeg falhou: " + " | ".join(fim))
+
+
+def conferir_saida(arq: Path, perfil: Perfil, duracao: float) -> list[str]:
+    """Problemas no arquivo gerado (vazio = tudo certo)."""
+    f = rosto.sondar(arq)
+    erros = []
+    if (f.largura, f.altura) != (perfil.largura, perfil.altura):
+        erros.append(f"tamanho {f.largura}x{f.altura}, esperado {perfil.largura}x{perfil.altura}")
+    if not f.tem_audio:
+        erros.append("o vídeo saiu sem som")
+    if abs(f.duracao - duracao) > 0.3:
+        erros.append(f"duração {f.duracao:.2f}s, esperado {duracao:.2f}s")
+    return erros
+
+
+def folha_de_quadros(video: Path, destino: Path, duracao: float, n: int = 12) -> None:
+    """12 quadros do vídeo numa imagem (o Claude olha o enquadramento por ela)."""
+    cols = 6
+    linhas = (n + cols - 1) // cols
+    passo = max(duracao / n, 0.1)
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", str(video), "-vf",
+         f"fps=1/{passo:.3f},scale=180:320,tile={cols}x{linhas}:padding=4:color=white",
+         "-frames:v", "1", "-q:v", "4", str(destino)],
+        check=True, capture_output=True, **rosto._sem_janela())
+
+
+@dataclass
+class Resultado:
+    arquivo: Path
+    duracao: float
+    rosto: str  # resumo do enquadramento
+    segundos: float
+
+
+def renderizar(original: Path, plano: Plano, perfil: Perfil, trabalho: Path, destino: Path,
+               avisar=print) -> Resultado:
+    if not plano.ok:
+        raise ErroRender("o plano tem falhas; corrija o edicao.json e rode 'plano' de novo")
+    inicio = time.perf_counter()
+    fonte = rosto.sondar(original)
+    if not fonte.tem_audio:
+        raise ErroRender("o vídeo original não tem som")
+    # cortes alinhados aos quadros do original: som e imagem com a mesma duração
+    pedacos = [(_grade(p.inicio, fonte.fps), _grade(p.fim, fonte.fps)) for p in plano.pedacos]
+    pedacos = [(a, b) for a, b in pedacos if b - a >= 1 / fonte.fps]
+    duracao = sum(b - a for a, b in pedacos)
+    fps = min(fonte.fps, perfil.fps_max)
+    cw, _ch = rosto.recorte_9x16(fonte)
+
+    an = rosto.Analisador(original, fonte, trabalho / "rostos.json")
+    if an.aviso:
+        avisar(f"AVISO {an.aviso}: o quadro 9:16 fica no centro do vídeo")
+    elif cw < fonte.largura:
+        avisar("  procurando o rosto nos trechos usados…")
+        an.analisar(pedacos, lambda f: avisar(f"  rosto: {f:.0%}"))
+    xs = an.trajetoria(pedacos, fps, cw) if cw < fonte.largura else []
+    if not xs:
+        xs = [(fonte.largura - cw) // 2]
+    arquivo_cmd = f"recorte_{perfil.nome}.cmd"
+    (trabalho / arquivo_cmd).write_text(rosto.comandos_recorte(xs, fps), encoding="utf-8")
+
+    temp = destino.with_name(destino.stem + ".parcial.mp4")
+    cmd = montar_comando(original, fonte, pedacos, perfil, xs[0], temp, arquivo_cmd)
+    avisar(f"  montando {perfil.largura}x{perfil.altura}, {duracao:.1f}s…")
+    try:
+        _rodar(cmd, trabalho, duracao, trabalho / f"ffmpeg_{perfil.nome}.log", avisar)
+        erros = conferir_saida(temp, perfil, duracao)
+        if erros:
+            raise ErroRender("o vídeo gerado não confere: " + "; ".join(erros))
+        os.replace(temp, destino)
+    finally:
+        if temp.exists():
+            temp.unlink()
+    frac, cenas = an.resumo_rostos(pedacos)
+    if an.aviso:
+        resumo = f"sem rastreio ({an.aviso}): quadro central"
+    elif cw >= fonte.largura:
+        resumo = "o original já é vertical: sem recorte lateral"
+    else:
+        resumo = f"rosto encontrado em {frac:.0%} do tempo; {cenas} troca(s) de plano"
+    return Resultado(destino, duracao, resumo, time.perf_counter() - inicio)

@@ -104,6 +104,24 @@ def executar(rapido: bool = False, testar_gpu: bool = False) -> int:
     except Exception as e:
         falha(f"faster-whisper não carrega: {type(e).__name__}: {e}")
 
+    try:  # enquadramento 9:16 (Etapa 3): OpenCV + detector de rosto
+        import cv2
+        import numpy as np
+
+        from ..edicao import rosto
+
+        modelo = rosto.modelo_rosto()
+        if modelo is None:
+            (falha if pasta is not None else lambda t: _linha("AVISO", t))(
+                f"OpenCV {cv2.__version__}: modelo de rosto (YuNet) não encontrado; "
+                "o vídeo 9:16 ficaria no centro do quadro")
+        else:
+            cv2.FaceDetectorYN.create("onnx", np.frombuffer(modelo.read_bytes(), np.uint8),
+                                      np.array([], np.uint8), (320, 180))
+            _linha("OK", f"OpenCV {cv2.__version__}: detector de rosto carregado")
+    except Exception as e:
+        falha(f"enquadramento (OpenCV) não carrega: {type(e).__name__}: {e}")
+
     if testar_gpu and pasta is not None:
         from . import teste_gpu
 

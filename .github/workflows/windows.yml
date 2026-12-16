@@ -49,6 +49,12 @@ jobs:
           Expand-Archive ff.zip "$env:RUNNER_TEMP\ff"
           (Get-ChildItem "$env:RUNNER_TEMP\ff" -Recurse -Filter ffmpeg.exe).DirectoryName | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
       - run: uv sync --locked --python 3.12 --extra whisperx --extra cpu
+      - name: Modelo de rosto (do manifesto) para os testes de enquadramento
+        shell: pwsh
+        run: |
+          $m = uv run --no-sync python ferramentas/baixar_modelo_teste.py yunet-rosto "$env:RUNNER_TEMP\yunet"
+          if ($LASTEXITCODE -ne 0) { throw "modelo de rosto não baixou" }
+          "CLAUDEEDITA_YUNET_TESTE=$m" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - run: uv run pytest -q -rs
 
   cuda-dlls:
@@ -153,7 +159,7 @@ jobs:
         run: |
           npm install -g @anthropic-ai/claude-code --no-fund --no-audit
           claude --version
-      - name: Teste de ponta a ponta (instalar, plugin, transcrever, atualizar, interromper, voltar, desinstalar)
+      - name: Teste de ponta a ponta (instalar, plugin, transcrever, editar, atualizar, interromper, voltar, desinstalar)
         shell: pwsh
         env:
           # o Claude Code do teste usa uma configuração separada, nunca a do usuário do runner
