@@ -214,4 +214,7 @@ def renderizar(original: Path, plano: Plano, perfil: Perfil, trabalho: Path, des
         resumo = "o original já é vertical: sem recorte lateral"
     else:
         resumo = f"rosto encontrado em {frac:.0%} do tempo; {cenas} troca(s) de plano"
+        if frac < 0.5:
+            resumo += (" — AVISO: pouco rosto; onde não há rosto o quadro fica no centro "
+                       "(confira a folha de quadros)")
     return Resultado(destino, duracao, resumo, time.perf_counter() - inicio)
