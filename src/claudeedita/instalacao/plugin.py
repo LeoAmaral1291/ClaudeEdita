@@ -160,7 +160,7 @@ presuma palavras: o que estiver duvidoso, pergunte.
      ("tava", "pra" e o vocabulário dela continuam). Não deixe a fala robótica;
    - nunca tire negação ("não", "nunca", "nem", "sem"), número, nome ou palavra que
      mude o sentido (o programa recusa tirar um "não" que não se repete);
-   - as pausas o programa ajusta sozinho (~0,2 s entre palavras, ~0,35 s entre frases,
+   - as pausas o programa ajusta sozinho (~0,2 s entre palavras, ~0,3 s entre frases,
      sem cortar respiração).
    No estilo NATURAL (só se o usuário pedir): a fala espontânea fica inteira; só sai o
    que estiver marcado como "candidato a corte", e só pausas de 1 s ou mais encurtam.
@@ -187,13 +187,22 @@ presuma palavras: o que estiver duvidoso, pergunte.
    Leia os AVISOS e resolva os que puder. Depois leia em voz alta, de cabeça, o
    TEXTO FALADO NO VÍDEO: cada emenda (✂) precisa soar natural e manter o sentido. Se
    alguma soar truncada ou mudar o sentido, ajuste.
+   Se o plano avisar "som sem palavra" numa borda, é provavelmente uma palavra que o
+   motor não escreveu: ela entra no corte, e a escuta da prévia diz qual era.
 9. Rode `previa "<projeto>"` (alguns minutos) e abra a imagem
    `<projeto>/saida/previa_quadros.jpg` para conferir o enquadramento (rosto no quadro).
+   O editor "ouve" a prévia (transcreve de novo, no computador) e compara com o plano:
+   - "corte acertado": havia som a mais na borda de um corte (ex.: um "aham" de outra
+     pessoa) e o corte foi para o silêncio antes dele; conte isso ao usuário;
+   - "ouvido: o som sem palavra … é X": confira se X fecha a frase como você pensou;
+   - AVISO de som no meio de um pedaço ou de palavra que não se ouve na borda: ajuste
+     os trechos (termine em outra palavra) ou conte ao usuário para ele ouvir ali.
 10. Apresente ao usuário, em português:
     - a pergunta central e como o vídeo a responde (gancho → … → conclusão);
     - a duração e cada trecho com o papel e o motivo;
     - o TEXTO FALADO NO VÍDEO exatamente como o `plano` mostrou (sem corrigir nada);
-    - as correções de transcrição usadas, "O QUE SAI DO ORIGINAL" e os avisos que restarem;
+    - as correções de transcrição usadas, "O QUE SAI DO ORIGINAL", os cortes acertados
+      pela escuta e os avisos que restarem;
     - o caminho de `saida/previa_9x16.mp4` para ele assistir.
     Pergunte se aprova ou o que quer mudar.
 11. Ajustes: edite o edicao.json, rode `plano` e `previa` de novo (o rosto já analisado

@@ -11,7 +11,7 @@ vídeo final. Aqui o programa:
 - calcula onde cortar (no ponto mais silencioso perto da palavra, como na 1A),
   para nunca engolir o começo ou o fim de uma palavra;
 - encurta as pausas conforme o estilo (nunca zera):
-  enxuto (padrão) = ~0,2 s entre palavras e ~0,35 s entre frases;
+  enxuto (padrão) = ~0,2 s entre palavras e ~0,3 s entre frases;
   natural = só pausas de 1 s ou mais, que viram 0,5 s;
 - recusa cortes que mudam o sentido (tirar um "não" que não se repete) e o uso
   de palavra duvidosa importante sem a confirmação do usuário;
@@ -41,11 +41,13 @@ PAUSA_MANTIDA = 0.5  # s que ficam quando uma pausa excessiva é encurtada (natu
 ESTILOS = ("enxuto", "natural")
 ESTILO_PADRAO = "enxuto"
 PAUSA_ENXUTA = 0.20  # s mantidos entre palavras (enxuto)
-PAUSA_ENXUTA_FRASE = 0.35  # s mantidos depois de . ? ! (respiro entre frases)
-SOBRA_MINIMA = 0.15  # só encurta se a pausa passar do alvo por pelo menos isso
+PAUSA_ENXUTA_FRASE = 0.30  # s mantidos depois de . ? ! (respiro entre frases)
+SOBRA_MINIMA = 0.10  # só encurta se a pausa passar do alvo por pelo menos isso
 FINAIS = {"conclusao", "conclusão", "fecho", "resposta", "encerramento"}
 BUSCA = 0.30  # s procurados fora da palavra para achar o silêncio
 FOLGA = 0.10  # s de "respiro" preferidos entre a palavra e o corte
+COLADO = 0.05  # s: som sem palavra a até isto de uma palavra está "grudado" nela
+SEPARADO = 0.15  # s: e precisa estar pelo menos isto longe da palavra que sai
 MARCADORES = {"né", "tipo", "tá", "então", "assim", "sabe", "bom", "olha", "aí", "daí"}
 
 
@@ -83,6 +85,8 @@ class Plano:
     pausas_mantidas: list[str] = field(default_factory=list)
     correcoes_usadas: list[str] = field(default_factory=list)
     duvidosas_usadas: list[str] = field(default_factory=list)
+    ajustes_escuta: list[str] = field(default_factory=list)  # bordas acertadas ao ouvir a prévia
+    sons_incluidos: list = field(default_factory=list)  # [palavra, "inicio"|"fim"]: som sem palavra
 
     @property
     def ok(self) -> bool:
@@ -182,6 +186,11 @@ class Cortador:
         k = min(max(int(round(t / QUADRO)), 0), len(self.db) - 1)
         return bool(self.db[k] > self.limiar + 6)
 
+    def tem_voz(self, a: float, b: float) -> bool:
+        """Há som de voz em algum ponto entre a e b?"""
+        ia, ib = int(round(a / QUADRO)), int(round(b / QUADRO))
+        return ib > ia and bool((self.db[max(ia, 0):ib] > self.limiar + 6).any())
+
     def silencioso(self, t: float) -> bool:
         k = min(max(int(round(t / QUADRO)), 0), len(self.db) - 1)
         return bool(self.db[max(k - 2, 0):k + 3].max() <= self.limiar)
@@ -262,7 +271,7 @@ def calcular(t: Transcricao, onda: np.ndarray, ed: dict, marcas: list[dict] | No
         meio = (ps[w].fim + ps[w + 1].inicio) / 2
         fim_a = min(ps[w].fim + alvo / 2, meio)
         ini_b = max(ps[w + 1].inicio - alvo / 2, meio)
-        if not (cort.silencioso(fim_a) and cort.silencioso(ini_b)):
+        if not (cort.silencioso(fim_a) and cort.silencioso(ini_b)) or cort.tem_voz(fim_a, ini_b):
             msg = (f"pausa de {pausa:.1f}s depois de #{w} não foi encurtada: há som no meio "
                    "dela (respiração ou voz; ouça antes de decidir)")
             if pausa >= PAUSA_EXCESSIVA:
@@ -274,9 +283,48 @@ def calcular(t: Transcricao, onda: np.ndarray, ed: dict, marcas: list[dict] | No
             f"depois de #{w} \"{vis[w] or ps[w].texto.strip()}\": {pausa:.2f}s → {alvo:.2f}s")
         return round(fim_a, 3), round(ini_b, 3)
 
+    # som sem palavra colado na borda de um trecho (palavra que o motor não transcreveu,
+    # como o "eles" de "algodão pra eles"): entra no corte em vez de ser cortado ao meio.
+    # Só quando o som está grudado na palavra que fica e separado da que sai; se estiver
+    # grudado nas duas, não dá para saber de quem é, e o corte fica onde estava.
+    marcas = marcas or []
+    sem_palavra: dict[int, list[dict]] = {}
+    for m in marcas:
+        if m.get("tipo") == "fala_nao_transcrita" and m.get("depois_da_palavra") is not None:
+            sem_palavra.setdefault(m["depois_da_palavra"], []).append(m)
+
+    def _avisar_som(onde: str, m: dict) -> None:
+        plano.avisos.append(f"{onde} há {m['fim'] - m['inicio']:.2f}s de som sem palavra (talvez "
+                            "uma palavra que o motor não transcreveu): entrou no corte; ouça na "
+                            "prévia")
+
+    def inicio_trecho(i: int) -> float:
+        if i == 0 or (i - 1) in usadas or not sem_palavra.get(i - 1):
+            return cort.antes(i)
+        m = max(sem_palavra[i - 1], key=lambda x: x["fim"])  # o mais perto da palavra i
+        if ps[i].inicio - m["fim"] > COLADO or m["inicio"] - ps[i - 1].fim < SEPARADO:
+            return cort.antes(i)
+        _avisar_som(f"antes de #{i}", m)
+        plano.sons_incluidos.append([i, "inicio"])
+        a = max(ps[i - 1].fim, m["inicio"] - BUSCA)
+        return cort._vale(a, m["inicio"], max(a, m["inicio"] - FOLGA)) if a < m["inicio"] \
+            else round(m["inicio"], 3)
+
+    def fim_trecho(j: int) -> float:
+        if j + 1 >= len(ps) or (j + 1) in usadas or not sem_palavra.get(j):
+            return cort.depois(j)
+        m = min(sem_palavra[j], key=lambda x: x["inicio"])  # o mais perto da palavra j
+        if m["inicio"] - ps[j].fim > COLADO or ps[j + 1].inicio - m["fim"] < SEPARADO:
+            return cort.depois(j)
+        _avisar_som(f"depois de #{j}", m)
+        plano.sons_incluidos.append([j, "fim"])
+        b = min(ps[j + 1].inicio, m["fim"] + BUSCA)
+        return cort._vale(m["fim"], b, min(b, m["fim"] + FOLGA)) if b > m["fim"] \
+            else round(m["fim"], 3)
+
     for tr in ed["trechos"]:
         a, papel = tr["de"], str(tr.get("papel") or "")
-        inicio = cort.antes(a)
+        inicio = inicio_trecho(a)
         for w in range(tr["de"], tr["ate"]):
             pontos = encurtar_pausa(w)
             if pontos is None:
@@ -285,7 +333,7 @@ def calcular(t: Transcricao, onda: np.ndarray, ed: dict, marcas: list[dict] | No
             plano.pedacos.append(Pedaco(a, w, inicio, fim_a, papel))
             partidos.add(w)
             a, inicio = w + 1, ini_b
-        plano.pedacos.append(Pedaco(a, tr["ate"], inicio, cort.depois(tr["ate"]), papel))
+        plano.pedacos.append(Pedaco(a, tr["ate"], inicio, fim_trecho(tr["ate"]), papel))
 
     # 3) pedaços contínuos no original viram um só (sem corte desnecessário); entre
     #    trechos vizinhos, a pausa também segue o estilo
@@ -327,7 +375,6 @@ def calcular(t: Transcricao, onda: np.ndarray, ed: dict, marcas: list[dict] | No
 
     # 6) o que sai: dentro da fala (cortes curtos) e trechos inteiros omitidos
     incluidas = sorted(usadas)
-    marcas = marcas or []
     if incluidas:
         faltam = [w for w in range(incluidas[0], incluidas[-1] + 1) if w not in usadas]
         grupos: list[list[int]] = []
@@ -403,7 +450,7 @@ def _conferir_sentido(plano: Plano, vis: list[str], g: list[int], usadas: dict) 
 
 
 def resumo(plano: Plano) -> str:
-    pausa = ("enxuto: ~0,2 s entre palavras, ~0,35 s entre frases" if plano.estilo == "enxuto"
+    pausa = ("enxuto: ~0,2 s entre palavras, ~0,3 s entre frases" if plano.estilo == "enxuto"
              else "natural: só pausas de 1 s ou mais viram 0,5 s")
     linhas = [f"PLANO DE EDIÇÃO{': ' + plano.titulo if plano.titulo else ''}",
               f"Pergunta central: {plano.pergunta or '(não informada)'}",
@@ -431,6 +478,10 @@ def resumo(plano: Plano) -> str:
     if plano.duvidosas_usadas:
         linhas += ["", "PALAVRAS DUVIDOSAS USADAS (confira ao ouvir a prévia):"]
         linhas += [f"  {x}" for x in plano.duvidosas_usadas]
+    if plano.ajustes_escuta:
+        linhas.append("")
+        linhas.append("CORTES ACERTADOS AO OUVIR A PRÉVIA (só a borda do corte):")
+        linhas += [f"  {a}" for a in plano.ajustes_escuta]
     if plano.pausas_encurtadas:
         economia = 0.0
         for x in plano.pausas_encurtadas:

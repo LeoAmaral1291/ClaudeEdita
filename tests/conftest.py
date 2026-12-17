@@ -10,6 +10,8 @@ def claude_code_isolado(tmp_path_factory, monkeypatch, request):
     de verdade, mas também numa configuração isolada."""
     config = tmp_path_factory.mktemp("claude-config")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    # a escuta da prévia transcreve com o motor local: os testes que a usam a simulam
+    monkeypatch.setenv("CLAUDEEDITA_ESCUTA", "0")
     if request.node.get_closest_marker("claude_real") is None:
         from claudeedita.instalacao import plugin
 

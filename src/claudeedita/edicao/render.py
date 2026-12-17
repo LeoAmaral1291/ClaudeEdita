@@ -21,7 +21,7 @@ import logging
 import os
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import rosto
@@ -188,6 +188,11 @@ class Resultado:
     duracao: float
     rosto: str  # resumo do enquadramento
     segundos: float
+    # (pedaço do plano, início, fim) no original, na ordem do vídeo, e o fps da saída:
+    # é o mapa entre o tempo do vídeo gerado e o do original (usado pela escuta)
+    mapa: list = field(default_factory=list)
+    fps: float = 30.0
+    escuta: object = None  # resultado da escuta da prévia (edicao.escuta.Escuta)
 
 
 def renderizar(original: Path, plano: Plano, perfil: Perfil, trabalho: Path, destino: Path,
@@ -199,9 +204,10 @@ def renderizar(original: Path, plano: Plano, perfil: Perfil, trabalho: Path, des
     if not fonte.tem_audio:
         raise ErroRender("o vídeo original não tem som")
     # cortes alinhados aos quadros do original: som e imagem com a mesma duração
-    pedacos = [(_grade(p.inicio, fonte.fps, -1, la), _grade(p.fim, fonte.fps, +1, ld))
-               for p, (la, ld) in zip(plano.pedacos, _limites(plano, palavras))]
-    pedacos = [(a, b) for a, b in pedacos if b - a >= 1 / fonte.fps]
+    mapa = [(k, _grade(p.inicio, fonte.fps, -1, la), _grade(p.fim, fonte.fps, +1, ld))
+            for k, (p, (la, ld)) in enumerate(zip(plano.pedacos, _limites(plano, palavras)))]
+    mapa = [(k, a, b) for k, a, b in mapa if b - a >= 1 / fonte.fps]
+    pedacos = [(a, b) for _k, a, b in mapa]
     fps = min(fonte.fps, perfil.fps_max)
     duracao = sum(quadros(b - a, fps) for a, b in pedacos) / fps
     cw, _ch = rosto.recorte_9x16(fonte)
@@ -240,4 +246,4 @@ def renderizar(original: Path, plano: Plano, perfil: Perfil, trabalho: Path, des
         if frac < 0.5:
             resumo += (" — AVISO: pouco rosto; onde não há rosto o quadro fica no centro "
                        "(confira a folha de quadros)")
-    return Resultado(destino, duracao, resumo, time.perf_counter() - inicio)
+    return Resultado(destino, duracao, resumo, time.perf_counter() - inicio, mapa, fps)

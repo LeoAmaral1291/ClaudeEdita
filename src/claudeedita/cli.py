@@ -155,6 +155,15 @@ def _renderizar(args, qual: str) -> int:
     print(f"OK {'Prévia' if qual == 'previa' else 'Vídeo final'}: {res.arquivo}")
     print(f"   {res.duracao:.1f} s | enquadramento: {res.rosto} | feito em {res.segundos:.0f} s")
     if qual == "previa":
+        esc = getattr(res, "escuta", None)
+        if esc is not None and esc.ouviu:
+            print(f"   Escuta da prévia ({esc.motor}): "
+                  + (f"{len(esc.novos)} corte(s) acertado(s); " if esc.novos else "")
+                  + ("nada fora do plano" if not esc.avisos else f"{len(esc.avisos)} aviso(s)"))
+        for i in (esc.infos if esc is not None else []):
+            print(f"   ouvido: {i}")
+        for a in (esc.avisos if esc is not None else []):
+            print(f"AVISO {a}")
         if (p.saida / "previa_quadros.jpg").is_file():
             print(f"   Quadros para conferir o enquadramento: {p.saida / 'previa_quadros.jpg'}")
         print("   Mostre a prévia ao usuário; exporte só depois que ele aprovar.")

@@ -84,6 +84,7 @@ def test_comandos_protegem_chave_e_fala_espontanea(tmp_path):
     assert "Mudança de" in ed and "assunto NÃO é conclusão" in ed
     assert "INTEIRO, até a última linha" in ed and "depois de um ALERTA" in ed
     assert "Estilo ENXUTO (padrão" in ed and '"estilo": "enxuto"' in ed
+    assert "corte acertado" in ed and "som sem palavra" in ed  # escuta da prévia
     assert 'corrigir "<projeto>" --de N --ate M --texto' in ed
     assert "Não sugira a resposta como se fosse certa" in ed
     for arq in pasta.rglob("*"):

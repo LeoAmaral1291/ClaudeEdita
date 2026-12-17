@@ -709,3 +709,159 @@ def test_previa_no_estilo_enxuto(projeto_sintetico):
     f = rosto.sondar(res.arquivo)
     assert abs(f.duracao - res.duracao) < 0.15
     assert 0 <= res.duracao - pl.duracao <= 2 * len(pl.pedacos) / 15 + 0.01
+
+
+# --- som sem palavra nas bordas, pausa com voz e escuta da prévia (17/12) ---
+
+def _tom(onda, a, b, amp=0.3):
+    i, j = int(a * SR), int(b * SR)
+    x = np.arange(j - i) / SR
+    onda[i:j] = amp * np.sin(2 * np.pi * 220 * x)
+
+
+def test_som_sem_palavra_grudado_no_fim_do_trecho_entra_no_corte():
+    onda, t = fala_sintetica(n_palavras=40, pausa_longa_em=99)
+    ps = t.palavras
+    a, b = ps[7].fim + 0.01, ps[7].fim + 0.26  # "eles" que o motor não escreveu
+    onda = onda.copy()
+    _tom(onda, a, b)
+    marcas = [{"tipo": "fala_nao_transcrita", "classe": "sonora", "inicio": a, "fim": b,
+               "depois_da_palavra": 7}]
+    edj = {"pergunta": "x", "trechos": [{"de": 0, "ate": 7, "papel": "gancho"},
+                                        {"de": 16, "ate": 31, "papel": "conclusão"}]}
+    pl = plano.calcular(t, onda, edj, marcas)
+    assert pl.pedacos[0].fim >= b and pl.pedacos[0].fim < ps[8].inicio
+    assert pl.sons_incluidos == [[7, "fim"]]
+    assert any("som sem palavra" in x for x in pl.avisos)
+    # grudado também na palavra que sai: não dá para saber de quem é; nada muda
+    marcas2 = [dict(marcas[0], fim=ps[8].inicio - 0.02)]
+    pl2 = plano.calcular(t, onda, edj, marcas2)
+    assert pl2.pedacos[0].fim < a + 0.1 and not pl2.sons_incluidos
+
+
+def test_pausa_com_voz_no_meio_nao_e_encurtada():
+    onda, t = fala_sintetica(n_palavras=40, pausa_longa_em=20, pausa_longa=1.6)
+    ps = t.palavras
+    onda = onda.copy()
+    meio = (ps[20].fim + ps[21].inicio) / 2
+    _tom(onda, meio - 0.15, meio + 0.15)  # alguém fala no meio da "pausa"
+    pl = plano.calcular(t, onda, {"pergunta": "x", "trechos": [{"de": 16, "ate": 31,
+                                                                "papel": "conclusão"}]})
+    assert not [x for x in pl.pausas_encurtadas if "depois de #20 " in x]
+    assert any("depois de #20" in x and "som no meio" in x for x in pl.avisos)
+    assert any(p.inicio < meio < p.fim for p in pl.pedacos)  # a voz não foi cortada
+
+
+def _escuta_cenario():
+    """Fala com a palavra #7 'esticada' pelo motor por cima de um 'aham' que ele não escreveu."""
+    onda, t = fala_sintetica(n_palavras=40, pausa_longa_em=99)
+    ps = t.palavras
+    verdadeiro_fim = ps[7].fim
+    onda = onda.copy()
+    _tom(onda, verdadeiro_fim + 0.12, verdadeiro_fim + 0.40)  # o "aham"
+    ps[7].fim = round(verdadeiro_fim + 0.40, 3)  # o motor esticou a palavra
+    edj = {"pergunta": "x", "estilo": "natural",
+           "trechos": [{"de": 0, "ate": 7, "papel": "gancho"},
+                       {"de": 16, "ate": 31, "papel": "conclusão"}]}
+    pl = plano.calcular(t, onda, edj)
+    assert pl.ok
+    mapa = [(k, p.inicio, p.fim) for k, p in enumerate(pl.pedacos)]
+    fps = 30.0
+    vis = [w.texto for w in ps]
+    ouvidas, t0 = [], 0.0
+    for k, a, b in mapa:
+        q = pl.pedacos[k]
+        for w in range(q.de, q.ate + 1):
+            fim = verdadeiro_fim if w == 7 else ps[w].fim
+            ouvidas.append(Palavra(ps[w].texto, round(t0 + ps[w].inicio - a, 3),
+                                   round(t0 + fim - a, 3), 0.9))
+        t0 += render.quadros(b - a, fps) / fps
+    return onda, t, pl, mapa, fps, vis, ouvidas, verdadeiro_fim
+
+
+def test_escuta_acerta_corte_com_som_a_mais_na_borda():
+    from claudeedita.edicao import escuta
+
+    onda, t, pl, mapa, fps, vis, ouvidas, vfim = _escuta_cenario()
+    i7 = next(i for i, w in enumerate(ouvidas) if w.texto == t.palavras[7].texto)
+    base = ouvidas[i7].fim
+    ouvidas.insert(i7 + 1, Palavra("Aham.", round(base + 0.12, 3), round(base + 0.40, 3), 0.7))
+    esc = escuta.comparar(pl, mapa, fps, vis, ouvidas, plano.Cortador(t, onda))
+    assert len(esc.novos) == 1 and not esc.avisos, esc
+    aj = esc.novos[0]
+    assert (aj.palavra, aj.lado, aj.ouvido) == (7, "fim", "Aham.")
+    assert vfim - 0.06 <= aj.tempo <= vfim + 0.12  # no silêncio entre a palavra e o "aham"
+    antes = pl.pedacos[0].fim
+    escuta.aplicar(pl, [aj])
+    assert pl.pedacos[0].fim == aj.tempo < antes and pl.ajustes_escuta
+    # um ajuste que não serve mais (borda mudou) é ignorado
+    pl2 = plano.calcular(t, onda, {"pergunta": "x", "trechos": [{"de": 0, "ate": 9},
+                                                                {"de": 16, "ate": 31}]})
+    escuta.aplicar(pl2, [aj])
+    assert not pl2.ajustes_escuta
+
+
+def test_escuta_avisa_som_no_meio_e_palavra_sumida_na_borda():
+    from claudeedita.edicao import escuta
+
+    onda, t, pl, mapa, fps, vis, ouvidas, _ = _escuta_cenario()
+    meio = ouvidas[3]
+    ouvidas.insert(4, Palavra("hum", meio.fim + 0.01, meio.fim + 0.05, 0.5))
+    primeira_2o = 8 + 1  # 8 palavras do 1º pedaço (#0–#7) + o "hum"
+    assert ouvidas[primeira_2o].texto == t.palavras[16].texto
+    del ouvidas[primeira_2o]
+    esc = escuta.comparar(pl, mapa, fps, vis, ouvidas, plano.Cortador(t, onda))
+    assert not esc.novos
+    assert any("no meio do pedaço" in a for a in esc.avisos)
+    assert any("não ouvi" in a and "#16" in a for a in esc.avisos)
+
+
+def test_escuta_reconhece_o_som_sem_palavra_incluido():
+    from claudeedita.edicao import escuta
+
+    onda, t, pl, mapa, fps, vis, ouvidas, _ = _escuta_cenario()
+    pl.sons_incluidos = [[31, "fim"]]
+    ouvidas.append(Palavra("eles.", ouvidas[-1].fim + 0.02, ouvidas[-1].fim + 0.05, 0.6))
+    esc = escuta.comparar(pl, mapa, fps, vis, ouvidas, plano.Cortador(t, onda))
+    assert not esc.novos and not esc.avisos
+    assert esc.infos == ['o som sem palavra depois de #31 é "eles." (confira na prévia)']
+
+
+def test_juntar_ajustes_so_aperta():
+    from claudeedita.edicao.escuta import Ajuste, juntar
+
+    velho = [Ajuste(7, "fim", 10.0, "a"), Ajuste(9, "inicio", 20.0, "b")]
+    novo = [Ajuste(7, "fim", 10.5, "c"), Ajuste(9, "inicio", 20.2, "d")]
+    j = {(a.palavra, a.lado): a.tempo for a in juntar(velho, novo)}
+    assert j == {(7, "fim"): 10.0, (9, "inicio"): 20.2}
+
+
+@precisa_ffmpeg
+def test_previa_ouve_acerta_o_corte_e_exporta_o_mesmo_plano(projeto_sintetico, monkeypatch):
+    from claudeedita.edicao import escuta
+
+    p = projeto_sintetico
+    (p.trabalho / "edicao.json").write_text(json.dumps(
+        {"titulo": "Escuta", "pergunta": "x", "trechos": [{"de": 0, "ate": 40},
+                                                           {"de": 48, "ate": 100}]}),
+        encoding="utf-8")
+    escuta.arquivo(p.trabalho).unlink(missing_ok=True)
+    chamadas = []
+
+    def ouvir_falso(video, pl, mapa, fps, vis, cort, avisar=print):
+        chamadas.append(len(pl.ajustes_escuta))
+        esc = escuta.Escuta(motor="falso", ouviu=True)
+        if len(chamadas) == 1:
+            q = next(x for x in pl.pedacos if x.ate == 40)
+            esc.novos.append(escuta.Ajuste(40, "fim", round(q.fim - 0.05, 3), "aham"))
+        return esc
+
+    monkeypatch.setattr(escuta, "ouvir", ouvir_falso)
+    res = fluxo.previa(p, avisar=lambda m: None)
+    assert chamadas == [0, 1] and len(res.escuta.novos) == 1
+    pl = plano.Plano.carregar(p.trabalho / "plano.json")
+    assert pl.ajustes_escuta and "aham" in pl.ajustes_escuta[0]
+    feita = json.loads((p.saida / "previa.json").read_text(encoding="utf-8"))
+    assert feita["escuta"]["cortes_acertados"] == 1
+    assert feita["plano"] == render.assinatura(fluxo.conferir_plano(p))  # exportar aceita
+    escuta.arquivo(p.trabalho).unlink()

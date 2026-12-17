@@ -40,12 +40,19 @@ Abra uma conversa **nova** no Claude Code (com a sua conta) e digite:
 /claudeedita:editar "D:\caminho\do\seu vídeo.mp4" quero o trecho sobre <tema>
 ```
 Confira:
-- [ ] O Claude roda `preparar`, lê o roteiro e escreve o plano sem pedir ajuda técnica.
-- [ ] Ele mostra: duração, cada trecho com o motivo, o **texto falado exatamente como
-      saiu** ("tava", "pra", "né" preservados), o que sai do original e os avisos.
+- [ ] O Claude roda `preparar`, lê o roteiro inteiro e, ANTES de escolher trechos, te
+      diz qual é a pergunta central do vídeo e pergunta o que foi dito nas palavras
+      duvidosas importantes (nomes, números, conceitos). Ele não deve "chutar" a palavra.
+- [ ] Ele mostra: duração, cada trecho com o papel (gancho → … → conclusão) e o motivo,
+      o **texto falado** com as emendas (✂), o que sai do original e os avisos.
+- [ ] O vídeo responde à pergunta central e termina concluindo (não numa mudança de
+      assunto); muletas, gaguejos e repetições saíram sem mudar o sentido de nenhuma frase.
 - [ ] Se o roteiro tiver "ALERTA: fala não transcrita", ele te avisa antes de seguir.
 - [ ] A prévia (`saida\previa_9x16.mp4`) abre no seu reprodutor e:
-  - [ ] nenhum corte engole palavra (ouça cada emenda);
+  - [ ] nenhum corte engole palavra (ouça cada emenda) e a fala soa natural, sem
+        "picotado" nem respiro cortado ao meio;
+  - [ ] nenhum "aham"/"uhum" de outra pessoa ficou colado numa emenda (a escuta da
+        prévia deveria ter tirado e listado em "corte acertado");
   - [ ] o rosto fica no quadro, sem tremer; nos cortes de câmera o quadro salta junto;
   - [ ] o volume está bom e não há estalo nas emendas.
 - [ ] Peça um ajuste (ex.: "tira a segunda parte") → ele refaz o plano e uma prévia nova.
