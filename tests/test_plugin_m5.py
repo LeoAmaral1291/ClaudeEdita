@@ -87,6 +87,8 @@ def test_comandos_protegem_chave_e_fala_espontanea(tmp_path):
     assert "corte acertado" in ed and "som sem palavra" in ed  # escuta da prévia
     assert "o FORMATO" in ed and "\"formato\": \"vertical\"" in ed
     assert "ARGUMENTO ANTES DE ILUSTRAÇÃO" in ed and "mantenha a ordem lógica das ideias" in ed
+    assert "MULETAS FICAM" in ed and "ENTRE DIRETO NO ASSUNTO" in ed  # regras dos pares
+    assert "REAÇÃO DO ENTREVISTADOR" in ed and "QUANDO A CONCLUSÃO FECHA, O VÍDEO ACABA" in ed
     assert "abra com a frase mais forte" not in ed
     assert 'corrigir "<projeto>" --de N --ate M --texto' in ed
     assert "Não sugira a resposta como se fosse certa" in ed

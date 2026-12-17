@@ -46,7 +46,8 @@ Confira:
 - [ ] Ele mostra: duração, cada trecho com o papel (gancho → … → conclusão) e o motivo,
       o **texto falado** com as emendas (✂), o que sai do original e os avisos.
 - [ ] O vídeo responde à pergunta central e termina concluindo (não numa mudança de
-      assunto); muletas, gaguejos e repetições saíram sem mudar o sentido de nenhuma frase.
+      assunto); gaguejos e repetições saíram sem mudar o sentido de nenhuma frase, e as
+      muletas ("né", "cara", "e aí") ficaram para você decidir.
 - [ ] Se o roteiro tiver "ALERTA: fala não transcrita", ele te avisa antes de seguir.
 - [ ] A prévia (`saida\previa_9x16.mp4`) abre no seu reprodutor e:
   - [ ] nenhum corte engole palavra (ouça cada emenda) e a fala soa natural, sem

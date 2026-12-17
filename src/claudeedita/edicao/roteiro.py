@@ -140,7 +140,8 @@ def texto_roteiro(t: Transcricao, marcas: list[dict], correcoes: list | None = N
         linhas += ["", "CORREÇÕES DO USUÁRIO (só o texto; o áudio é o original)"]
         for c in sorted(correcoes, key=lambda c: c.de):
             linhas.append(f"- {c.descrever()}")
-    linhas += ["", "MARCAÇÕES DA FALA (o estilo enxuto tira muletas e tropeços; o natural mantém)"]
+    linhas += ["", "MARCAÇÕES DA FALA (o estilo enxuto tira tropeços e mantém as muletas; o natural "
+               "mantém tudo)"]
     for m in marcas:
         if m["tipo"] in ("pausa", "fala_nao_transcrita") or not m.get("palavras"):
             continue

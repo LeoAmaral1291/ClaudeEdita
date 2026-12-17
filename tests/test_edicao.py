@@ -602,6 +602,24 @@ def test_enxuto_corta_dentro_da_frase_sem_pedir_confirmacao_de_muleta():
     assert any("marcador" in a for a in natural.avisos)  # no natural, tirar "né" pede confirmação
 
 
+def test_enxuto_mantem_muleta_sozinha_e_avisa_se_ela_sair():
+    """Muletas ("né", "cara", "e aí") ficam para o usuário decidir na edição dele."""
+    textos = "A gente tava, cara, exportando algodão, né? Pra eles, e era isso mesmo.".split()
+    onda, t = fala_sintetica(textos=textos * 12)
+    n = len(textos)
+    tr = []
+    for r in range(12):  # tira só "cara," (#3) e "né?" (#6)
+        tr += [{"de": r * n, "ate": r * n + 2}, {"de": r * n + 4, "ate": r * n + 5},
+               {"de": r * n + 7, "ate": r * n + n - 1}]
+    pl = plano.calcular(t, onda, {"pergunta": "x", "trechos": tr})
+    assert pl.ok, pl.erros  # não bloqueia: é aviso para o Claude e o usuário
+    muletas = [a for a in pl.avisos if "sai só muleta" in a]
+    assert any('"cara,"' in a for a in muletas) and any('"né?"' in a for a in muletas)
+    inteiro = plano.calcular(t, onda, {"pergunta": "x", "trechos": [
+        {"de": r * n, "ate": r * n + n - 1} for r in range(12)]})
+    assert not [a for a in inteiro.avisos if "muleta" in a]
+
+
 def test_cortar_nao_pode_inverter_o_sentido():
     textos = ("Eles não, eles não queriam depender da Inglaterra. "
               "Eu não acho que foi assim. Foram dois milhões de escravos. " * 6).split()

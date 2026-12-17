@@ -56,6 +56,8 @@ FOLGA = 0.10  # s de "respiro" preferidos entre a palavra e o corte
 COLADO = 0.05  # s: som sem palavra a até isto de uma palavra está "grudado" nela
 SEPARADO = 0.15  # s: e precisa estar pelo menos isto longe da palavra que sai
 MARCADORES = {"né", "tipo", "tá", "então", "assim", "sabe", "bom", "olha", "aí", "daí"}
+# muletas que o usuário costuma decidir sozinho na edição dele (o enxuto as mantém)
+MULETAS = MARCADORES | {"cara", "e", "mas", "meu", "velho", "ó", "pô", "mano"}
 
 
 class PlanoInvalido(ValueError):
@@ -407,6 +409,10 @@ def calcular(t: Transcricao, onda: np.ndarray, ed: dict, marcas: list[dict] | No
                                        + (f" — marcado como {nota}" if nota else ""))
                 _conferir_sentido(plano, vis, g, usadas)
                 tirados = {mduvidas.norm(vis[w]) for w in g}
+                if enxuto and tirados - {""} and tirados - {""} <= MULETAS:
+                    plano.avisos.append(f"#{a}–#{b}: sai só muleta (\"{_frase(vis, a, b)}\"); "
+                                        "a regra é deixar as muletas para o usuário decidir: "
+                                        "mantenha, a não ser que ele tenha pedido para tirar")
                 if not enxuto and tirados & MARCADORES:
                     plano.avisos.append(f"#{a}–#{b}: sai um marcador da fala "
                                         f"({', '.join(sorted(tirados & MARCADORES))}); "

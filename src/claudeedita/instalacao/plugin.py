@@ -159,12 +159,26 @@ presuma palavras: o que estiver duvidoso, pergunte.
      denso é melhor que vídeo longo e completo;
    - não tire a frase que liga uma ideia à outra (o "porquê", ex.: "quanto mais o Brasil
      se ferrar, melhor pra eles"): sem ela o vídeo pula. Se ela estiver duvidosa,
-     pergunte; não a troque por um atalho.
+     pergunte; não a troque por um atalho;
+   - ENTRE DIRETO NO ASSUNTO: o contexto antes do tema começar ("É sempre o extremo… Só
+     que,") fica de fora;
+   - REAÇÃO DO ENTREVISTADOR ("Interessante.", "Nossa…", "Aham") sai, a não ser que
+     confirme a ideia (ex.: "Pô, muito");
+   - NÚMEROS E LISTAS DE DETALHE ("1,0 vez o peso, 1,2 vez…", "financeiramente, de
+     carreira…") saem se o argumento se sustenta sem eles. Número que É o argumento
+     ("deve 1 trilhão e fatura 12 bi") fica;
+   - QUANDO A CONCLUSÃO FECHA, O VÍDEO ACABA: o que vem depois (outro tema, um
+     complemento) fica de fora;
+   - IDEIA REPETIDA: fique só com a melhor versão;
+   - quando a fala é uma HISTÓRIA, mantenha o arco inteiro: começo, virada e desfecho.
 6. Estilo ENXUTO (padrão; o usuário pode pedir "natural"):
-   - tire muletas ("né", "tipo", "tá", "assim", "então" de apoio), gaguejos ("eles não,
-     eles não queriam" → "eles não queriam"), repetições, reformulações ("burgueses, né?
-     pequenos comerciantes" → "pequenos comerciantes"), frases abandonadas e conectivos
-     dispensáveis ("Mas," no começo, "É a mesma questão que eu falei");
+   - tire gaguejos ("eles não, eles não queriam" → "eles não queriam"), repetições,
+     reformulações ("burgueses, né? pequenos comerciantes" → "pequenos comerciantes") e
+     frases abandonadas;
+   - MULETAS FICAM ("né", "tipo", "tá", "assim", "cara", "e aí", "então", "mas"): às
+     vezes elas fazem parte do ritmo da fala, e o usuário decide quais tirar na edição
+     dele. Não as corte por conta própria; elas já aparecem marcadas no plano. Só tire
+     uma muleta se ela estiver colada num gaguejo ou numa reformulação que sai;
    - pode cortar DENTRO da frase, desde que a frase que sobra seja natural e
      gramaticalmente compreensível e preserve a intenção e o jeito de falar da pessoa
      ("tava", "pra" e o vocabulário dela continuam). Não deixe a fala robótica;

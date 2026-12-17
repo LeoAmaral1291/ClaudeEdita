@@ -20,8 +20,9 @@ editor e ferramentas gratuitas e open-source.
 - `/claudeedita:editar "<vídeo>"`: transcreve; o Claude diz qual é a pergunta central do
   vídeo e pergunta o que foi dito nas palavras duvidosas importantes ANTES de escolher os
   trechos; monta a história (30–90 s: gancho, pergunta, desenvolvimento, resposta,
-  conclusão) no estilo enxuto (padrão: tira muletas, gaguejos e repetições, com cortes
-  dentro da frase, sem mudar o sentido) ou natural; no formato vertical 9:16 com o
+  conclusão) no estilo enxuto (padrão: tira gaguejos, repetições, reação do
+  entrevistador e o que vem depois da conclusão, com cortes dentro da frase, sem mudar o
+  sentido; as muletas ficam para você decidir) ou natural; no formato vertical 9:16 com o
   quadro seguindo o rosto (padrão) ou horizontal 16:9 (a mesma edição, quadro inteiro,
   sem rastreio: diga "horizontal" no pedido); gera a prévia, "ouve" a prévia para
   conferir os cortes e mostra o que entra, o que sai e o texto falado. O vídeo final só
