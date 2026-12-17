@@ -86,6 +86,11 @@ def _limites(plano: Plano, palavras) -> list[tuple[float | None, float | None]]:
     return saida
 
 
+def quadros(dur: float, fps: float) -> int:
+    """Quadros de saída de um pedaço (a mesma conta na trajetória do rosto e no FFmpeg)."""
+    return max(int(round(dur * fps)), 1)
+
+
 def montar_comando(original: Path, fonte: rosto.Fonte, pedacos: list[tuple[float, float]],
                    perfil: Perfil, x0: int, saida: Path, arquivo_cmd: str) -> list[str]:
     fps = min(fonte.fps, perfil.fps_max)
@@ -97,9 +102,16 @@ def montar_comando(original: Path, fonte: rosto.Fonte, pedacos: list[tuple[float
     partes = []
     pares = ""
     for i, (t0, t1) in enumerate(pedacos):
-        dur = t1 - t0
-        partes.append(f"[{i}:v:0]fps={fps},setpts=PTS-STARTPTS[v{i}]")
-        partes.append(f"[{i}:a:0]aresample=48000,asetpts=PTS-STARTPTS,"
+        # cada pedaço com um número EXATO de quadros e o som com a mesma duração: sem isso,
+        # o FFmpeg pode dar um quadro a mais ou a menos por pedaço e, com dezenas de cortes
+        # (estilo enxuto), o vídeo cresce e o quadro do rosto escorrega no tempo
+        n = quadros(t1 - t0, fps)
+        dur = n / fps
+        partes.append(f"[{i}:v:0]fps={fps},setpts=PTS-STARTPTS,"
+                      f"tpad=stop_mode=clone:stop_duration=0.5,trim=end_frame={n},"
+                      f"setpts=PTS-STARTPTS[v{i}]")
+        partes.append(f"[{i}:a:0]aresample=48000,asetpts=PTS-STARTPTS,apad=pad_dur=0.5,"
+                      f"atrim=end_sample={round(dur * 48000)},asetpts=PTS-STARTPTS,"
                       f"afade=t=in:d={FADE},afade=t=out:st={max(dur - FADE, 0):.4f}:d={FADE}[a{i}]")
         pares += f"[v{i}][a{i}]"
     partes.append(f"{pares}concat=n={len(pedacos)}:v=1:a=1[vc][ac]")
@@ -159,6 +171,17 @@ def folha_de_quadros(video: Path, destino: Path, duracao: float, n: int = 12) ->
         check=True, capture_output=True, **rosto._sem_janela())
 
 
+def _com_vaos(pedacos: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Intervalos a analisar: pedaços próximos viram um só (os vãos curtos entram)."""
+    saida: list[list[float]] = []
+    for t0, t1 in sorted(pedacos):
+        if saida and t0 - saida[-1][1] <= rosto.JUNTAR_S:
+            saida[-1][1] = max(saida[-1][1], t1)
+        else:
+            saida.append([t0, t1])
+    return [(a, b) for a, b in saida]
+
+
 @dataclass
 class Resultado:
     arquivo: Path
@@ -179,8 +202,8 @@ def renderizar(original: Path, plano: Plano, perfil: Perfil, trabalho: Path, des
     pedacos = [(_grade(p.inicio, fonte.fps, -1, la), _grade(p.fim, fonte.fps, +1, ld))
                for p, (la, ld) in zip(plano.pedacos, _limites(plano, palavras))]
     pedacos = [(a, b) for a, b in pedacos if b - a >= 1 / fonte.fps]
-    duracao = sum(b - a for a, b in pedacos)
     fps = min(fonte.fps, perfil.fps_max)
+    duracao = sum(quadros(b - a, fps) for a, b in pedacos) / fps
     cw, _ch = rosto.recorte_9x16(fonte)
 
     an = rosto.Analisador(original, fonte, trabalho / "rostos.json")
@@ -188,7 +211,7 @@ def renderizar(original: Path, plano: Plano, perfil: Perfil, trabalho: Path, des
         avisar(f"AVISO {an.aviso}: o quadro 9:16 fica no centro do vídeo")
     elif cw < fonte.largura:
         avisar("  procurando o rosto nos trechos usados…")
-        an.analisar(pedacos, lambda f: avisar(f"  rosto: {f:.0%}"))
+        an.analisar(_com_vaos(pedacos), lambda f: avisar(f"  rosto: {f:.0%}"))
     xs = an.trajetoria(pedacos, fps, cw) if cw < fonte.largura else []
     if not xs:
         xs = [(fonte.largura - cw) // 2]

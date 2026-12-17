@@ -19,7 +19,7 @@ from pathlib import Path
 from ..projeto import OriginalAlterado, Projeto, pasta_base
 from ..transcricao import Transcricao
 from . import plano as mplano
-from . import render, roteiro
+from . import duvidas, render, roteiro
 
 
 class ErroFluxo(RuntimeError):
@@ -65,11 +65,29 @@ def _transcricao(p: Projeto) -> Transcricao:
     return Transcricao.carregar(arq)
 
 
+def _correcoes(p: Projeto) -> list:
+    try:
+        return duvidas.carregar(p.trabalho)
+    except duvidas.CorrecaoInvalida as e:
+        raise ErroFluxo(str(e)) from None
+
+
 def gerar_roteiro(p: Projeto) -> Path:
     t = _transcricao(p)
     audio = p.audio if p.audio.is_file() else None
-    r, _ = roteiro.gerar(t, audio, p.trabalho)
+    r, _ = roteiro.gerar(t, audio, p.trabalho, _correcoes(p))
     return r
+
+
+def corrigir(p: Projeto, de: int, ate: int, texto: str | None) -> tuple:
+    """Correção (ou confirmação, texto None) do TEXTO de #de–#ate; refaz o roteiro."""
+    t = _transcricao(p)
+    try:
+        c, fora = duvidas.registrar(p.trabalho, t.palavras, de, ate, texto)
+    except duvidas.CorrecaoInvalida as e:
+        raise ErroFluxo(str(e)) from None
+    gerar_roteiro(p)
+    return c, fora
 
 
 def conferir_plano(p: Projeto) -> mplano.Plano:
@@ -83,7 +101,7 @@ def conferir_plano(p: Projeto) -> mplano.Plano:
     analise = p.trabalho / "analise.json"
     if analise.is_file():
         marcas = json.loads(analise.read_text(encoding="utf-8")).get("marcas", [])
-    pl = mplano.calcular(t, carregar_wav(p.extrair_audio()), ed, marcas)
+    pl = mplano.calcular(t, carregar_wav(p.extrair_audio()), ed, marcas, _correcoes(p))
     pl.salvar(p.trabalho / "plano.json")
     (p.trabalho / "plano.txt").write_text(mplano.resumo(pl), encoding="utf-8")
     return pl
@@ -152,5 +170,5 @@ def exportar(p: Projeto, avisar=print) -> render.Resultado:
     return res
 
 
-__all__ = ["ErroFluxo", "OriginalAlterado", "conferir_plano", "exportar", "gerar_roteiro",
+__all__ = ["ErroFluxo", "OriginalAlterado", "conferir_plano", "corrigir", "exportar", "gerar_roteiro",
            "listar", "previa", "resolver_projeto"]

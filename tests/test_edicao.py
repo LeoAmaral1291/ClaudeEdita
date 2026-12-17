@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from claudeedita import cli
-from claudeedita.edicao import fluxo, plano, render, rosto, roteiro
+from claudeedita.edicao import duvidas, fluxo, plano, render, rosto, roteiro
 from claudeedita.projeto import Projeto
 from claudeedita.transcricao.modelo import Palavra, Segmento, Transcricao
 
@@ -19,17 +19,26 @@ TEM_FFMPEG = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
 precisa_ffmpeg = pytest.mark.skipif(not TEM_FFMPEG, reason="FFmpeg não instalado")
 
 
-def fala_sintetica(n_palavras=120, pausa_longa_em=20, pausa_longa=1.6):
+def fala_sintetica(n_palavras=120, pausa_longa_em=20, pausa_longa=1.6, textos=None,
+                   confiancas=None):
     """Palavras = 0,3 s de 'voz' (tom com harmônicos); silêncio entre elas.
 
-    Frases de 8 palavras terminadas em ponto, com 0,5 s de pausa entre frases.
+    Frases de 8 palavras terminadas em ponto, com 0,5 s de pausa entre frases
+    (com `textos`, a frase termina onde o texto tem . ? !).
     Devolve (onda float32, Transcricao com os tempos exatos).
     """
+    if textos is not None:
+        n_palavras = len(textos)
     t, palavras, blocos = 0.25, [], []
     for k in range(n_palavras):
-        fim_frase = k % 8 == 7
-        texto = ("Começo" if k % 8 == 0 else f"p{k}") + ("." if fim_frase else "")
-        palavras.append(Palavra(texto, round(t, 3), round(t + 0.3, 3), 0.9))
+        if textos is None:
+            fim_frase = k % 8 == 7
+            texto = ("Começo" if k % 8 == 0 else f"p{k}") + ("." if fim_frase else "")
+        else:
+            texto = textos[k]
+            fim_frase = texto.endswith((".", "?", "!"))
+        conf = confiancas.get(k, 0.9) if confiancas else 0.9
+        palavras.append(Palavra(texto, round(t, 3), round(t + 0.3, 3), conf))
         blocos.append((t, t + 0.3))
         t += 0.3 + (0.5 if fim_frase else 0.08)
         if k == pausa_longa_em:
@@ -42,7 +51,7 @@ def fala_sintetica(n_palavras=120, pausa_longa_em=20, pausa_longa=1.6):
     segs, atual = [], []
     for p in palavras:
         atual.append(p)
-        if p.texto.endswith("."):
+        if p.texto.endswith((".", "?", "!")):
             segs.append(Segmento(" ".join(w.texto for w in atual), atual[0].inicio,
                                  atual[-1].fim, atual))
             atual = []
@@ -61,7 +70,9 @@ def gravar_wav(onda, arq: Path):
 
 
 def ed(*trechos, **extra):
-    return {"trechos": [{"de": a, "ate": b} for a, b in trechos], **extra}
+    """edicao.json dos testes antigos: estilo natural (o comportamento validado nas Etapas 2–4)."""
+    return {"estilo": "natural", "pergunta": "teste",
+            "trechos": [{"de": a, "ate": b} for a, b in trechos], **extra}
 
 
 @pytest.fixture(scope="module")
@@ -118,7 +129,7 @@ def test_pausa_excessiva_encurtada_nunca_zerada(fala):
     mantida = (pl.pedacos[0].fim - t.palavras[20].fim) + (t.palavras[21].inicio
                                                          - pl.pedacos[1].inicio)
     assert abs(mantida - plano.PAUSA_MANTIDA) < 0.02
-    assert pl.pausas_encurtadas and "1.7s → 0.5s" in pl.pausas_encurtadas[0]
+    assert pl.pausas_encurtadas and "1.68s → 0.50s" in pl.pausas_encurtadas[0]
     sem = plano.calcular(t, onda, ed((16, 100), encurtar_pausas=False))
     assert len(sem.pedacos) == 1 and not sem.pausas_encurtadas
 
@@ -250,6 +261,22 @@ def test_plano_aberto_fica_numa_pessoa_so(tmp_path):
     an = _analisador_falso(tmp_path, rostos)
     xs = an.trajetoria([(0.0, 3.0)], 30.0, 608)
     assert max(xs) - min(xs) <= 4 and xs[0] < 300
+
+
+def test_pedacos_vizinhos_seguem_sem_pulinhos_e_corte_de_camera_ainda_salta(tmp_path):
+    """Estilo enxuto: muitos pedaços colados no original não fazem o quadro pular."""
+    # pessoa andando devagar de 30% a 50% em 6 s; pedaços com pausas de 0,4 s tiradas
+    rostos = {k: [[0.30 + 0.20 * k / 180, 0.4, 0.1, 0.9]] for k in range(0, 181)}
+    an = _analisador_falso(tmp_path, rostos)
+    pedacos = [(0.0, 1.0), (1.4, 2.4), (2.8, 3.8), (4.2, 5.2)]
+    xs = np.array(an.trajetoria(pedacos, 30.0, 608))
+    assert len(xs) == 120
+    assert np.abs(np.diff(xs)).max() <= 30  # nas emendas o quadro anda só o que a pessoa andou
+    # com troca de plano entre dois pedaços, o quadro salta (não desliza)
+    rostos2 = {k: [[0.25 if k < 60 else 0.75, 0.4, 0.1, 0.9]] for k in range(0, 181)}
+    an2 = _analisador_falso(tmp_path / "b", rostos2, cenas=[60])
+    xs2 = an2.trajetoria([(0.0, 1.8), (2.2, 4.0)], 30.0, 608)
+    assert abs(xs2[54] - xs2[53]) > 800 and abs(xs2[52] - (0.25 * 1920 - 304)) <= 2
 
 
 def test_comandos_de_recorte_so_quando_muda():
@@ -505,3 +532,180 @@ def test_numero_de_palavra_gravado_como_decimal_inteiro(tmp_path):
     ed = plano.ler_edicao(arq, 120)
     assert ed["trechos"][0] == {"de": 0, "ate": 119}
     assert all(type(v) is int for v in ed["trechos"][0].values())
+
+
+
+# ---------- estilo enxuto, sentido, duvidosas e correções ----------
+
+
+def _gaps_no_video(pl, cort):
+    """Silêncio deixado em cada emenda: depois da palavra + antes da seguinte."""
+    ps = cort.ps
+    return [(p.fim - ps[p.ate].fim) + (q_ps.inicio - q.inicio)
+            for p, q in zip(pl.pedacos, pl.pedacos[1:])
+            for q_ps in [ps[q.de]]]
+
+
+def test_estilo_enxuto_e_o_padrao_e_deixa_respiros_curtos(fala):
+    onda, t = fala
+    pl = plano.calcular(t, onda, {"pergunta": "x", "trechos": [{"de": 16, "ate": 100}]})
+    assert pl.ok and pl.estilo == "enxuto"
+    cort = plano.Cortador(t, onda)
+    gaps = _gaps_no_video(pl, cort)
+    # pausa longa (1,7 s no meio da frase) e pausas entre frases (0,5 s): todas encurtadas
+    assert len(gaps) == len(pl.pausas_encurtadas) >= 10
+    assert all(0.15 <= g <= 0.40 for g in gaps), gaps
+    assert max(gaps) <= plano.PAUSA_ENXUTA_FRASE + 0.01
+    # nunca zera e o corte fica no silêncio
+    for p in pl.pedacos:
+        assert not cort.sobre_voz(p.inicio) and not cort.sobre_voz(p.fim)
+    # pausas curtas entre palavras (0,08 s) ficam como estão
+    assert not [x for x in pl.pausas_encurtadas if ": 0.08s" in x]
+    natural = plano.calcular(t, onda, {"estilo": "natural", "trechos": [{"de": 16, "ate": 100}]})
+    assert len(natural.pedacos) == 2 and pl.duracao < natural.duracao - 1.5
+
+
+def test_enxuto_corta_dentro_da_frase_sem_pedir_confirmacao_de_muleta():
+    textos = "Era uma classe, já, de pequenos burgueses, né? Pequenos comerciantes e uma indústria nascente.".split()
+    onda, t = fala_sintetica(textos=textos * 12)
+    n = len(textos)
+    tr = []
+    for r in range(12):  # em cada repetição: tira "burgueses, né? Pequenos" (#6–#8)
+        tr += [{"de": r * n, "ate": r * n + 5}, {"de": r * n + 9, "ate": r * n + n - 1}]
+    pl = plano.calcular(t, onda, {"pergunta": "x", "trechos": tr})
+    assert pl.ok, pl.erros
+    assert not [a for a in pl.avisos if "marcador" in a or "sem estar marcado" in a]
+    assert any("burgueses, né? Pequenos" in r for r in pl.removidos)
+    assert ("Era uma classe, já, de pequenos comerciantes e uma indústria nascente."
+            in pl.texto_final.replace(" ✂", ""))
+    natural = plano.calcular(t, onda, {"estilo": "natural", "trechos": tr})
+    assert any("marcador" in a for a in natural.avisos)  # no natural, tirar "né" pede confirmação
+
+
+def test_cortar_nao_pode_inverter_o_sentido():
+    textos = ("Eles não, eles não queriam depender da Inglaterra. "
+              "Eu não acho que foi assim. Foram dois milhões de escravos. " * 6).split()
+    onda, t = fala_sintetica(textos=textos)
+    base = len("Eles não, eles não queriam depender da Inglaterra.".split())  # 8
+    frase2 = len("Eu não acho que foi assim.".split())  # 6
+    bloco = base + frase2 + len("Foram dois milhões de escravos.".split())
+    gaguejo = [{"de": 2, "ate": len(textos) - 1}]  # tira "Eles não," (o "não" se repete logo)
+    ok = plano.calcular(t, onda, {"pergunta": "x", "trechos": gaguejo})
+    assert ok.ok, ok.erros
+    inverte = [{"de": 0, "ate": base}, {"de": base + 2, "ate": len(textos) - 1}]  # tira "não"
+    ruim = plano.calcular(t, onda, {"pergunta": "x", "trechos": inverte})
+    assert any('tirar "não" pode inverter o sentido' in e for e in ruim.erros)
+    k = base + frase2 + 1  # "dois"
+    sem_numero = [{"de": 0, "ate": k - 1}, {"de": k + 1, "ate": len(textos) - 1}]
+    pn = plano.calcular(t, onda, {"pergunta": "x", "trechos": sem_numero})
+    assert any("sai um número (dois)" in a for a in pn.avisos)
+    assert bloco == 19
+
+
+def _fala_duvidosa():
+    frase = "Eles tão exportando produto do Mato Grosso do Turado, a gente tava exportando algodão.".split()
+    resto = ("Começo p1 p2 p3 p4 p5 p6 p7." .split()) * 12
+    textos = frase + resto
+    conf = {5: 0.32, 6: 0.20, 8: 0.42}
+    return fala_sintetica(textos=textos, confiancas=conf), len(frase)
+
+
+def test_duvidosa_importante_exige_confirmacao_e_correcao_muda_so_o_texto(tmp_path):
+    (onda, t), nf = _fala_duvidosa()
+    ds = duvidas.detectar(t.palavras)
+    assert [(d.de, d.ate, d.importante) for d in ds] == [(5, 8, True)]
+    assert set(ds[0].motivos) >= {"nome", "frase"}
+    ed_ = {"pergunta": "x", "trechos": [{"de": 0, "ate": len(t.palavras) - 1}]}
+    pl = plano.calcular(t, onda, ed_)
+    assert any("é duvidosa" in e and "corrigir" in e for e in pl.erros)
+    # o usuário diz o que foi falado: "produto manufaturado" (#4–#8)
+    c, fora = duvidas.registrar(tmp_path, t.palavras, 4, 8, "manufaturado")
+    assert fora == [] and c.tipo == "correção" and c.original == "do Mato Grosso do Turado,"
+    assert c.inicio == t.palavras[4].inicio and c.fim == t.palavras[8].fim
+    cs = duvidas.carregar(tmp_path)
+    pl2 = plano.calcular(t, onda, ed_, correcoes=cs)
+    assert pl2.ok, pl2.erros
+    assert "exportando produto manufaturado a gente" in pl2.texto_final
+    assert "Mato" not in pl2.texto_final
+    assert any('"do Mato Grosso do Turado," → "manufaturado"' in x for x in pl2.correcoes_usadas)
+    # os cortes (tempos) são os mesmos: a correção não mexe no áudio
+    pl_sem = plano.calcular(t, onda, {**ed_, "trechos": ed_["trechos"]},
+                            correcoes=[duvidas.Correcao(5, 8, "x", "y", 0, 0, [], "confirmação", "")])
+    assert [(p.inicio, p.fim) for p in pl_sem.pedacos] == [(p.inicio, p.fim) for p in pl2.pedacos]
+    # correção usada pela metade: recusa
+    meio = plano.calcular(t, onda, {"pergunta": "x", "trechos": [
+        {"de": 0, "ate": 5}, {"de": nf, "ate": len(t.palavras) - 1}]}, correcoes=cs)
+    assert any("precisa entrar inteira" in e for e in meio.erros)
+    # roteiro: correção visível com o original; sem correção, (?) e seção de duvidosas
+    txt = roteiro.texto_roteiro(t, [], cs)
+    assert "4–8:«manufaturado»" in txt and '"do Mato Grosso do Turado," → "manufaturado"' in txt
+    cru = roteiro.texto_roteiro(t, [], [])
+    assert "5:Mato(?)" in cru and "6:Grosso(?)" in cru and "IMPORTANTE" in cru
+
+
+def test_confirmacao_e_substituicao_de_correcao(tmp_path):
+    (onda, t), _ = _fala_duvidosa()
+    c, _ = duvidas.registrar(tmp_path, t.palavras, 5, 8, None)
+    assert c.tipo == "confirmação" and c.texto == c.original
+    c2, fora = duvidas.registrar(tmp_path, t.palavras, 4, 8, "manufaturado")
+    assert [x.de for x in fora] == [5]
+    assert [(x.de, x.ate) for x in duvidas.carregar(tmp_path)] == [(4, 8)]
+    with pytest.raises(duvidas.CorrecaoInvalida, match="vazio"):
+        duvidas.registrar(tmp_path, t.palavras, 1, 1, "   ")
+    with pytest.raises(duvidas.CorrecaoInvalida, match="fora do roteiro"):
+        duvidas.registrar(tmp_path, t.palavras, 1, 9999, "x")
+
+
+@pytest.mark.parametrize("conteudo, msg", [
+    ('{"estilo": "rapido", "trechos": [{"de": 0, "ate": 3}]}', '"estilo" deve ser'),
+    ('{"encurtar_pausas": "false", "trechos": [{"de": 0, "ate": 3}]}', "true ou false"),
+])
+def test_edicao_json_estilo_invalido(tmp_path, conteudo, msg):
+    arq = tmp_path / "edicao.json"
+    arq.write_text(conteudo, encoding="utf-8")
+    with pytest.raises(plano.PlanoInvalido, match=msg):
+        plano.ler_edicao(arq, 120)
+
+
+def test_plano_pede_pergunta_central_e_conclusao(fala):
+    onda, t = fala
+    pl = plano.calcular(t, onda, {"trechos": [{"de": 0, "ate": 40, "papel": "gancho"},
+                                              {"de": 48, "ate": 95, "papel": "contexto"}]})
+    assert any("pergunta central" in a for a in pl.avisos)
+    assert any("mudança de assunto não é conclusão" in a for a in pl.avisos)
+    ok = plano.calcular(t, onda, {"pergunta": "Por quê?", "trechos": [
+        {"de": 0, "ate": 40, "papel": "gancho"}, {"de": 48, "ate": 95, "papel": "conclusão"}]})
+    assert not [a for a in ok.avisos if "pergunta central" in a or "conclusão" in a]
+    assert "Pergunta central: Por quê?" in plano.resumo(ok)
+
+
+@precisa_ffmpeg
+def test_cli_corrigir(projeto_sintetico, capsys):
+    p = projeto_sintetico
+    base = ["--pasta-projetos", str(p.pasta.parent)]
+    assert cli.main(base + ["corrigir", str(p.pasta), "--de", "1", "--ate", "2",
+                            "--texto", "palavra certa"]) == 0
+    out = capsys.readouterr().out
+    assert 'OK texto corrigido: #1–#2 "p1 p2" → "palavra certa"' in out
+    assert "1–2:«palavra certa»" in (p.trabalho / "roteiro.txt").read_text(encoding="utf-8")
+    assert cli.main(base + ["corrigir", str(p.pasta), "--de", "1", "--ate", "2"]) == 1
+    assert cli.main(base + ["corrigir", str(p.pasta), "--de", "1", "--ate", "999",
+                            "--confirmar"]) == 1
+    assert "FALHA" in capsys.readouterr().out
+    duvidas.arquivo(p.trabalho).unlink()
+    fluxo.gerar_roteiro(p)
+
+
+@precisa_ffmpeg
+def test_previa_no_estilo_enxuto(projeto_sintetico):
+    p = projeto_sintetico
+    (p.trabalho / "edicao.json").write_text(json.dumps(
+        {"titulo": "Enxuto", "pergunta": "x", "trechos": [{"de": 0, "ate": 15},
+                                                           {"de": 24, "ate": 100}]}),
+        encoding="utf-8")
+    res = fluxo.previa(p, avisar=lambda m: None)
+    pl = plano.Plano.carregar(p.trabalho / "plano.json")
+    assert pl.estilo == "enxuto" and len(pl.pedacos) > 5
+    f = rosto.sondar(res.arquivo)
+    assert abs(f.duracao - res.duracao) < 0.15
+    assert 0 <= res.duracao - pl.duracao <= 2 * len(pl.pedacos) / 15 + 0.01

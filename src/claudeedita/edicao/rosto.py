@@ -33,6 +33,7 @@ SIGMA_S = 0.5
 ARQUIVO_MODELO = "face_detection_yunet_2023mar.onnx"
 PASTA_MODELO = "yunet-rosto"
 VERSAO_CACHE = 1
+JUNTAR_S = 1.5  # pedaços a até 1,5 s no original, no mesmo plano, seguem como um só
 
 
 def modelo_rosto() -> Path | None:
@@ -288,24 +289,42 @@ class Analisador:
 
     def trajetoria(self, pedacos: list[tuple[float, float]], fps_saida: float,
                    largura_recorte: int) -> list[int]:
-        """Posição x (pixels do original) do quadro em cada quadro do vídeo final."""
+        """Posição x (pixels do original) do quadro em cada quadro do vídeo final.
+
+        Pedaços vizinhos no original (separados só por uma pausa encurtada ou uma
+        palavra tirada, sem troca de plano entre eles) usam UMA trajetória contínua:
+        o quadro não dá pulinhos a cada corte do estilo enxuto.
+        """
         W = self.fonte.largura
         maximo = W - largura_recorte
         xs: list[int] = []
-        for t0, t1 in pedacos:
-            n_saida = int(round((t1 - t0) * fps_saida))
-            a, b = self.amostra(t0), max(self.amostra(t1), self.amostra(t0))
+        for grupo in self._grupos(pedacos):
+            a = self.amostra(grupo[0][0])
+            b = max(self.amostra(grupo[-1][1]), a)
             ks = list(range(a, b + 1))
-            # planos dentro do pedaço (o começo do pedaço é sempre um plano novo)
+            # planos dentro do trecho (o começo do grupo é sempre um plano novo)
             inicios = [0] + [i for i, k in enumerate(ks) if k in self.cache.cenas and i > 0]
             cx = np.empty(len(ks))
             for p, q in zip(inicios, inicios[1:] + [len(ks)]):
                 cx[p:q] = self._suavizar(self._alvos(ks[p:q]))
-            for m in range(n_saida):
-                i = min(max(int(round((t0 + m / fps_saida) * self.fps)) - a, 0), len(ks) - 1)
-                x = cx[i] * W - largura_recorte / 2
-                xs.append(int(min(max(round(x / 2) * 2, 0), maximo)))
+            for t0, t1 in grupo:
+                for m in range(max(int(round((t1 - t0) * fps_saida)), 1)):  # = render.quadros
+                    i = min(max(int(round((t0 + m / fps_saida) * self.fps)) - a, 0), len(ks) - 1)
+                    x = cx[i] * W - largura_recorte / 2
+                    xs.append(int(min(max(round(x / 2) * 2, 0), maximo)))
         return xs
+
+    def _grupos(self, pedacos: list[tuple[float, float]]) -> list[list[tuple[float, float]]]:
+        grupos: list[list[tuple[float, float]]] = []
+        for t0, t1 in pedacos:
+            if grupos:
+                u0, u1 = grupos[-1][-1]
+                vao = range(self.amostra(u1), self.amostra(t0) + 1)
+                if 0 <= t0 - u1 <= JUNTAR_S and not any(k in self.cache.cenas for k in vao):
+                    grupos[-1].append((t0, t1))
+                    continue
+            grupos.append([(t0, t1)])
+        return grupos
 
     def resumo_rostos(self, pedacos: list[tuple[float, float]]) -> tuple[float, int]:
         """(fração de amostras com rosto, trocas de plano) nos pedaços."""

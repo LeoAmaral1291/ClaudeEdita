@@ -100,68 +100,112 @@ ClaudeEdita instalado em `{pasta}`. Os projetos ficam em `{pasta_projetos}`.
 
 EDITAR = """\
 ---
-description: Edita um vídeo horizontal em UM vídeo vertical 9:16 (30–90 s) com começo, meio e fim; o Claude escolhe os trechos, o usuário aprova a prévia antes do final
-argument-hint: "<caminho do vídeo ou pasta do projeto> [o que o usuário quer destacar]"
+description: Edita um vídeo horizontal em UM vídeo vertical 9:16 (30–90 s) que responde à pergunta central do vídeo; o Claude edita como um bom editor humano e o usuário aprova a prévia antes do final
+argument-hint: "<caminho do vídeo ou pasta do projeto> [o que o usuário quer destacar] [natural]"
 ---
 Pedido: $ARGUMENTS
 
 ClaudeEdita instalado em `{pasta}`. Os projetos ficam em `{pasta_projetos}`.
-Você é o EDITOR: escolhe os trechos e explica as escolhas; o programa executa e confere.
+Você é o EDITOR: um bom editor humano, não um algoritmo que só tira silêncio e encurta
+frases. O programa executa e confere o que você decidir.
 Comando do editor (use a forma do seu terminal; caminhos sempre entre aspas):
 - Git Bash: `"{lancador_posix}" <comando> ...`
 - PowerShell: `& "{lancador}" <comando> ...`
 - Prompt de Comando: `"{lancador}" <comando> ...`
+
+## Regra inegociável
+Cortar palavras NUNCA pode mudar o sentido do que a pessoa disse. Na dúvida, mantenha.
+Nunca junte pedaços que façam a pessoa dizer algo que ela não disse. Não invente nem
+presuma palavras: o que estiver duvidoso, pergunte.
 
 ## Passo a passo
 1. Se não houver vídeo nem projeto no pedido, pergunte qual é. Para continuar um
    projeto existente, rode `projetos` e use a pasta dele (pule o passo 2).
 2. Rode `preparar "<vídeo>"` (transcreve; leva alguns minutos, não interrompa). A saída
    mostra "Projeto: <pasta>". Guarde essa pasta: todos os comandos seguintes recebem ela.
-3. Leia INTEIRO o arquivo `<projeto>/trabalho/roteiro.txt`: cada palavra tem um número
-   (`120:tava`), com pausas (⏸), sons sem palavra (♪) e as marcações da fala no fim.
-   Se o roteiro começar com ALERTA de fala não transcrita, conte ao usuário antes de
-   seguir: essa parte não aparece no roteiro. Ele pode querer transcrever de novo com
-   `preparar "<vídeo>" --motor groq` (se tiver chave) ou seguir sem ela.
-4. Escolha os trechos e grave `<projeto>/trabalho/edicao.json` (UTF-8), assim:
+3. Leia o arquivo `<projeto>/trabalho/roteiro.txt` INTEIRO, até a última linha, inclusive
+   o que vem depois de um ALERTA de fala não transcrita (a conversa continua depois do
+   buraco). Cada palavra tem um número (`120:tava`), com pausas (⏸), sons sem palavra (♪),
+   palavras duvidosas `(?)`, textos corrigidos `«…»` e, no fim, os TRECHOS DUVIDOSOS e as
+   marcações da fala (muletas, repetições, gaguejos, falsos começos).
+4. ANTES de escolher qualquer trecho, mande ao usuário UMA mensagem com:
+   - a PERGUNTA CENTRAL (ou ideia principal) do vídeo, em uma frase, e a resposta que o
+     vídeo dá, em uma ou duas frases, como você entendeu;
+   - os TRECHOS DUVIDOSOS marcados IMPORTANTE que você pretende usar, e qualquer frase
+     que não faça sentido no contexto (nome, conceito, número): mostre o texto do motor e
+     pergunte o que foi dito de verdade. Não sugira a resposta como se fosse certa;
+   - se houver ALERTA de fala não transcrita, diga onde fica e que essa parte não aparece
+     no roteiro (ele pode querer `preparar "<vídeo>" --motor groq`, se tiver chave).
+   Espere a resposta. Para cada palavra que ele esclarecer, rode
+   `corrigir "<projeto>" --de N --ate M --texto "o que foi dito"` (ou `--confirmar`, se o
+   texto já estava certo). Isso muda só o texto de referência, nunca o áudio, e fica
+   registrado com o original em `trabalho/correcoes.json`.
+5. Monte a história em torno da pergunta central:
+   - estrutura: gancho → pergunta ou contexto → desenvolvimento → resposta → conclusão;
+   - TODO trecho precisa ajudar a responder à pergunta ou a desenvolver a ideia central.
+     Trecho interessante que não serve à resposta fica de fora;
+   - a conclusão fecha o raciocínio e, sempre que possível, retoma a pergunta (no nosso
+     exemplo: "e a gente exportando algodão pra eles" volta ao Brasil). Mudança de
+     assunto NÃO é conclusão: se a fala muda de tema, pare antes;
+   - procure a resposta no roteiro inteiro: muitas vezes a melhor parte vem depois;
+   - mantenha a ordem lógica das ideias; mude a ordem original só se a pessoa não
+     perder o sentido.
+6. Estilo ENXUTO (padrão; o usuário pode pedir "natural"):
+   - tire muletas ("né", "tipo", "tá", "assim", "então" de apoio), gaguejos ("eles não,
+     eles não queriam" → "eles não queriam"), repetições, reformulações ("burgueses, né?
+     pequenos comerciantes" → "pequenos comerciantes"), frases abandonadas e conectivos
+     dispensáveis ("Mas," no começo, "É a mesma questão que eu falei");
+   - pode cortar DENTRO da frase, desde que a frase que sobra seja natural e
+     gramaticalmente compreensível e preserve a intenção e o jeito de falar da pessoa
+     ("tava", "pra" e o vocabulário dela continuam). Não deixe a fala robótica;
+   - nunca tire negação ("não", "nunca", "nem", "sem"), número, nome ou palavra que
+     mude o sentido (o programa recusa tirar um "não" que não se repete);
+   - as pausas o programa ajusta sozinho (~0,2 s entre palavras, ~0,35 s entre frases,
+     sem cortar respiração).
+   No estilo NATURAL (só se o usuário pedir): a fala espontânea fica inteira; só sai o
+   que estiver marcado como "candidato a corte", e só pausas de 1 s ou mais encurtam.
+7. Grave `<projeto>/trabalho/edicao.json` (UTF-8). Para cortar dentro da frase, use
+   trechos menores (por exemplo, de 155 a 160 e de 164 a 168 tira 161–163):
    ```json
    {{"titulo": "frase curta sobre o tema",
-     "encurtar_pausas": true,
+     "pergunta": "a pergunta central em uma frase",
+     "estilo": "enxuto",
      "trechos": [
-       {{"de": 16, "ate": 42, "papel": "gancho", "motivo": "por que este trecho abre"}},
-       {{"de": 52, "ate": 98, "papel": "desenvolvimento", "motivo": "..."}},
-       {{"de": 195, "ate": 218, "papel": "fecho", "motivo": "..."}}
+       {{"de": 6, "ate": 43, "papel": "gancho", "motivo": "por que este trecho abre"}},
+       {{"de": 100, "ate": 131, "papel": "pergunta", "motivo": "..."}},
+       {{"de": 155, "ate": 160, "papel": "desenvolvimento", "motivo": "..."}},
+       {{"de": 164, "ate": 168, "papel": "desenvolvimento", "motivo": "tira 'burgueses, né?'"}},
+       {{"de": 285, "ate": 302, "papel": "resposta", "motivo": "..."}},
+       {{"de": 311, "ate": 328, "papel": "conclusão", "motivo": "retoma a pergunta"}}
      ]}}
    ```
    - "de" e "ate" são números de palavra do roteiro (inclusive). A ordem da lista é a
-     ordem do vídeo.
-   - Duração total de 30 a 90 s: a que a história pedir, sem encher.
-   - Começo, meio e fim: abra com uma frase que prenda a atenção e feche com uma
-     frase que conclua. Mantenha a mensagem original: nunca junte pedaços que mudem
-     o sentido do que a pessoa disse.
-   - Prefira frases inteiras: comece numa palavra com maiúscula e termine em . ? ou !
-   - Fala espontânea fica: "tava", "pra", "né", "tipo" e repetições de ênfase continuam.
-     Só deixe de fora um tropeço marcado como "candidato a corte" se ajudar a fluência;
-     ele aparecerá na lista do que sai, para o usuário decidir.
-5. Rode `plano "<projeto>"`. Corrija toda FALHA (ajuste os trechos e rode de novo).
-   Leia os AVISOS e resolva os que puder (por exemplo, frase que termina pela metade).
-6. Rode `previa "<projeto>"` (alguns minutos). Depois abra a imagem
+     ordem do vídeo. Um texto corrigido `«…»` entra inteiro ou fica inteiro de fora.
+   - Duração total de 30 a 90 s: a que a história pedir, sem encher. Qualidade vale
+     mais que duração.
+8. Rode `plano "<projeto>"`. Corrija toda FALHA (ajuste os trechos e rode de novo).
+   Leia os AVISOS e resolva os que puder. Depois leia em voz alta, de cabeça, o
+   TEXTO FALADO NO VÍDEO: cada emenda (✂) precisa soar natural e manter o sentido. Se
+   alguma soar truncada ou mudar o sentido, ajuste.
+9. Rode `previa "<projeto>"` (alguns minutos) e abra a imagem
    `<projeto>/saida/previa_quadros.jpg` para conferir o enquadramento (rosto no quadro).
-7. Apresente ao usuário, em português:
-   - a duração e cada trecho com o papel e o motivo;
-   - o TEXTO FALADO NO VÍDEO exatamente como o `plano` mostrou (sem corrigir nada);
-   - "O QUE SAI DO ORIGINAL" e os avisos que restarem;
-   - o caminho de `saida/previa_9x16.mp4` para ele assistir.
-   Pergunte se aprova ou o que quer mudar.
-8. Ajustes: edite o edicao.json, rode `plano` e `previa` de novo (o rosto já analisado
-   não é refeito) e mostre de novo.
-9. SÓ depois de o usuário aprovar a prévia de forma explícita, rode `exportar "<projeto>"`
-   e informe o caminho do vídeo final (1080x1920). Se o editor disser que o plano mudou
-   depois da prévia, gere a prévia de novo e peça aprovação outra vez.
+10. Apresente ao usuário, em português:
+    - a pergunta central e como o vídeo a responde (gancho → … → conclusão);
+    - a duração e cada trecho com o papel e o motivo;
+    - o TEXTO FALADO NO VÍDEO exatamente como o `plano` mostrou (sem corrigir nada);
+    - as correções de transcrição usadas, "O QUE SAI DO ORIGINAL" e os avisos que restarem;
+    - o caminho de `saida/previa_9x16.mp4` para ele assistir.
+    Pergunte se aprova ou o que quer mudar.
+11. Ajustes: edite o edicao.json, rode `plano` e `previa` de novo (o rosto já analisado
+    não é refeito) e mostre de novo.
+12. SÓ depois de o usuário aprovar a prévia de forma explícita, rode `exportar "<projeto>"`
+    e informe o caminho do vídeo final (1080x1920). Se o editor disser que o plano mudou
+    depois da prévia, gere a prévia de novo e peça aprovação outra vez.
 
 ## Regras
 - Nunca mova, renomeie ou altere o vídeo original (o editor só o lê).
 - Não gere o vídeo final sem a aprovação explícita da prévia.
-- Não invente falas, legendas ou textos que a pessoa não disse.
+- Não invente falas, legendas ou textos que a pessoa não disse; não presuma palavras duvidosas.
 - Se um comando falhar, mostre a mensagem; se parecer problema de instalação, sugira
   /claudeedita:diagnostico.
 

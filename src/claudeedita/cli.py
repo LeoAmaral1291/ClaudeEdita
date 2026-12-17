@@ -15,6 +15,7 @@ Edição (Etapas 2–4; o Claude escolhe os trechos, o programa executa):
     claudeedita plano [PROJETO]       # confere trabalho/edicao.json
     claudeedita previa [PROJETO]      # prévia 540x960 para o usuário aprovar
     claudeedita exportar [PROJETO]    # final 1080x1920 (só depois da prévia)
+    claudeedita corrigir [PROJETO] --de N --ate M (--texto "..." | --confirmar)
     claudeedita roteiro [PROJETO] | projetos
 """
 
@@ -107,6 +108,23 @@ def cmd_roteiro(args) -> int:
     r = fluxo.gerar_roteiro(p)
     print(f"Roteiro numerado: {r}")
     _alerta_roteiro(r)
+    return 0
+
+
+def cmd_corrigir(args) -> int:
+    fluxo, p = _fluxo(args)
+    if (args.texto is None) == (not args.confirmar):
+        print('FALHA use --texto "o que foi dito" OU --confirmar (o texto já está certo)')
+        return 1
+    c, fora = fluxo.corrigir(p, args.de, args.ate, None if args.confirmar else args.texto)
+    for x in fora:
+        print(f"Substituída: #{x.de}–#{x.ate} \"{x.texto}\"")
+    if c.tipo == "confirmação":
+        print(f"OK confirmado pelo usuário: #{c.de}–#{c.ate} \"{c.texto}\"")
+    else:
+        print(f"OK texto corrigido: #{c.de}–#{c.ate} \"{c.original}\" → \"{c.texto}\" "
+              "(só o texto; o áudio continua o original)")
+    print(f"Roteiro atualizado: {p.trabalho / 'roteiro.txt'}")
     return 0
 
 
@@ -316,6 +334,13 @@ def main(argv: list[str] | None = None) -> int:
         x = sub.add_parser(nome)
         x.add_argument("projeto", nargs="?", help="pasta do projeto (padrão: o mais recente)")
         x.set_defaults(f=func)
+    co = sub.add_parser("corrigir", help="corrige (ou confirma) o TEXTO de palavras duvidosas")
+    co.add_argument("projeto", nargs="?", help="pasta do projeto (padrão: o mais recente)")
+    co.add_argument("--de", type=int, required=True, help="primeira palavra (número do roteiro)")
+    co.add_argument("--ate", type=int, required=True, help="última palavra")
+    co.add_argument("--texto", help="o que foi dito de verdade (confirmado pelo usuário)")
+    co.add_argument("--confirmar", action="store_true", help="o texto transcrito está certo")
+    co.set_defaults(f=cmd_corrigir)
     sub.add_parser("projetos").set_defaults(f=cmd_projetos)
     args = ap.parse_args(argv)
     from .edicao.fluxo import ErroFluxo

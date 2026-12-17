@@ -78,6 +78,14 @@ def test_comandos_protegem_chave_e_fala_espontanea(tmp_path):
     assert "EXATAMENTE como foi transcrito" in tr and '"tava", "pra", "né"' in tr
     assert "Nunca mova, renomeie ou altere o vídeo original" in tr
     assert "Este comando só transcreve" in tr  # editar é outro comando
+    ed = textos["editar"]  # regras editoriais aprovadas pelo usuário
+    assert "Cortar palavras NUNCA pode mudar o sentido" in ed
+    assert "PERGUNTA CENTRAL" in ed and "ANTES de escolher qualquer trecho" in ed
+    assert "Mudança de" in ed and "assunto NÃO é conclusão" in ed
+    assert "INTEIRO, até a última linha" in ed and "depois de um ALERTA" in ed
+    assert "Estilo ENXUTO (padrão" in ed and '"estilo": "enxuto"' in ed
+    assert 'corrigir "<projeto>" --de N --ate M --texto' in ed
+    assert "Não sugira a resposta como se fosse certa" in ed
     for arq in pasta.rglob("*"):
         if arq.is_file():
             assert "gsk_" not in arq.read_text(encoding="utf-8")

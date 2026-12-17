@@ -14,6 +14,7 @@ from pathlib import Path
 
 from ..analise import disfluencias, pausas
 from ..transcricao import Transcricao
+from . import duvidas as mduvidas
 
 VOZ_SEM_TEXTO_ALERTA = 3.0  # segundos de voz sem palavra entre duas palavras
 
@@ -56,12 +57,20 @@ def _mmss(s: float) -> str:
     return f"{int(m):02d}:{r:04.1f}"
 
 
-def texto_roteiro(t: Transcricao, marcas: list[dict]) -> str:
+def texto_roteiro(t: Transcricao, marcas: list[dict], correcoes: list | None = None) -> str:
     ps = t.palavras
+    correcoes = correcoes or []
+    corr_em = {c.de: c for c in correcoes}
+    cobertas = mduvidas.cobertas(correcoes)
+    duvs = mduvidas.detectar(ps)
+    duvidosa = {w for d in duvs for w in range(d.de, d.ate + 1)
+                if ps[w].confianca is not None and ps[w].confianca < mduvidas.CONFIANCA_DUVIDOSA
+                and mduvidas._conteudo(ps[w])} - cobertas
     linhas = [
         "ROTEIRO NUMERADO (cada palavra tem um número; escolha os trechos por número)",
         f"Motor: {t.motor} | duração do áudio: {t.duracao_audio:.0f} s | {len(ps)} palavras",
-        "Legenda: ⏸ = pausa (segundos) | ♪ = som de voz sem palavra (hesitação omitida?)",
+        "Legenda: ⏸ = pausa (segundos) | ♪ = som de voz sem palavra (hesitação omitida?) | "
+        "(?) = palavra duvidosa | «…» = texto corrigido pelo usuário",
         "",
     ]
     pausas_depois: dict[int, list[str]] = {}
@@ -95,12 +104,31 @@ def texto_roteiro(t: Transcricao, marcas: list[dict]) -> str:
         a, b = k, k + len(s.palavras) - 1
         partes = []
         for p in s.palavras:
-            partes.append(f"{k}:{p.texto.strip()}")
+            c = corr_em.get(k)
+            if c is not None:
+                partes.append(f"{k}–{c.ate}:«{c.texto}»" if c.ate > k else f"{k}:«{c.texto}»")
+            elif k not in cobertas:
+                partes.append(f"{k}:{p.texto.strip()}" + ("(?)" if k in duvidosa else ""))
             partes += pausas_depois.get(k, [])
             k += 1
         linhas.append(f"[{_mmss(s.palavras[0].inicio)}–{_mmss(s.palavras[-1].fim)}] "
                       f"(#{a}–#{b}) " + " ".join(partes))
-    linhas += ["", "MARCAÇÕES DA FALA (só informação; nada sai sem decisão do usuário)"]
+    pendentes = [d for d in duvs if not set(range(d.de, d.ate + 1)) <= cobertas]
+    linhas += ["", "TRECHOS DUVIDOSOS (o motor pode ter ouvido outra coisa; NÃO presuma o que foi "
+                   "dito: pergunte ao usuário antes de usar os IMPORTANTES)"]
+    if not pendentes:
+        linhas.append("- nenhum")
+    for d in pendentes:
+        ctx = " ".join(x.texto.strip() for x in ps[max(d.de - 4, 0):d.ate + 5])
+        rot = f"IMPORTANTE ({', '.join(d.motivos)})" if d.importante else "conferir"
+        linhas.append(f"- #{d.de}–#{d.ate} \"{d.texto}\" {rot}; confiança "
+                      f"{', '.join(f'{x:.2f}' for x in d.confiancas)}; contexto: \"…{ctx}…\"")
+    if correcoes:
+        linhas += ["", "CORREÇÕES DO USUÁRIO (só o texto; o áudio é o original)"]
+        for c in sorted(correcoes, key=lambda c: c.de):
+            linhas.append(f"- #{c.de}–#{c.ate}: \"{c.original}\" → \"{c.texto}\" "
+                          f"({c.tipo}, {c.quando})")
+    linhas += ["", "MARCAÇÕES DA FALA (o estilo enxuto tira muletas e tropeços; o natural mantém)"]
     for m in marcas:
         if m["tipo"] in ("pausa", "fala_nao_transcrita") or not m.get("palavras"):
             continue
@@ -110,12 +138,16 @@ def texto_roteiro(t: Transcricao, marcas: list[dict]) -> str:
     return "\n".join(linhas) + "\n"
 
 
-def gerar(t: Transcricao, audio: Path | None, trabalho: Path) -> tuple[Path, Path]:
+def gerar(t: Transcricao, audio: Path | None, trabalho: Path,
+          correcoes: list | None = None) -> tuple[Path, Path]:
     """Grava trabalho/analise.json e trabalho/roteiro.txt."""
     marcas = analisar(t, audio)
     analise = trabalho / "analise.json"
-    analise.write_text(json.dumps({"palavras": len(t.palavras), "marcas": marcas},
-                                  ensure_ascii=False, indent=1), encoding="utf-8")
+    analise.write_text(json.dumps({
+        "palavras": len(t.palavras), "marcas": marcas,
+        "duvidosas": [asdict(d) | {"importante": d.importante}
+                      for d in mduvidas.detectar(t.palavras)]},
+        ensure_ascii=False, indent=1), encoding="utf-8")
     roteiro = trabalho / "roteiro.txt"
-    roteiro.write_text(texto_roteiro(t, marcas), encoding="utf-8")
+    roteiro.write_text(texto_roteiro(t, marcas, correcoes), encoding="utf-8")
     return roteiro, analise

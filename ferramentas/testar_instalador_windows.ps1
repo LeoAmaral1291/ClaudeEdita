@@ -133,7 +133,15 @@ if ($proj) {
     Get-Content (Join-Path $pp "trabalho\roteiro.txt") -Encoding utf8 | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
     $tr = Get-Content (Join-Path $pp "trabalho\transcricao.json") -Raw -Encoding utf8 | ConvertFrom-Json
     $n = ($tr.segmentos | ForEach-Object { $_.palavras.Count } | Measure-Object -Sum).Sum
-    $ed = @{ titulo = "Teste do CI: edição"; trechos = @(@{ de = 0; ate = [int]($n - 1); papel = "tudo" }) } | ConvertTo-Json -Depth 5
+    # o que o usuário faria: confirmar as palavras duvidosas importantes antes de usar
+    $an = Get-Content (Join-Path $pp "trabalho\analise.json") -Raw -Encoding utf8 | ConvertFrom-Json
+    $imp = @($an.duvidosas | Where-Object { $_.importante })
+    foreach ($d in $imp) { $null = CE corrigir $pp --de $d.de --ate $d.ate --confirmar }
+    if ($imp.Count -gt 0) {
+        $co = Get-Content (Join-Path $pp "trabalho\correcoes.json") -Raw -Encoding utf8 | ConvertFrom-Json
+        Conferir (@($co.correcoes).Count -ge 1) "corrigir --confirmar registrou $($imp.Count) duvidosa(s) com o texto original"
+    }
+    $ed = @{ titulo = "Teste do CI: edição"; pergunta = "o editor funciona?"; trechos = @(@{ de = 0; ate = [int]($n - 1); papel = "conclusão" }) } | ConvertTo-Json -Depth 5
     [IO.File]::WriteAllText((Join-Path $pp "trabalho\edicao.json"), $ed, (New-Object Text.UTF8Encoding $false))
     Conferir ((CE plano $pp) -eq 0) "plano válido ($n palavras)"
     Conferir ((CE exportar $pp) -ne 0) "exportar sem prévia é recusado"
