@@ -66,21 +66,38 @@ def detectar(transcricao: Transcricao, audio: Path) -> list[Ocorrencia]:
                                  0.9, sug, "pode ser encurtada, nunca zerada"))
 
         # som de voz dentro da pausa?
-        i0, i1 = int(a.fim / QUADRO) + 2, int(b.inicio / QUADRO) - 2
-        if i1 - i0 < VOZ_MINIMA / QUADRO:
-            continue
-        trecho = np.concatenate([[False], voz[i0:i1], [False]])
-        bordas = np.flatnonzero(np.diff(trecho.astype(int)))
-        for ini, fim in zip(bordas[::2], bordas[1::2]):
-            if (fim - ini) * QUADRO >= VOZ_MINIMA:
-                t0, t1 = (i0 + ini) * QUADRO, (i0 + fim) * QUADRO
-                son = sonoridade(onda, t0, t1)
-                if son >= 0.6:
-                    classe, motivo = "sonora", "provável hesitação omitida ('é', 'ãh'), gaguejo ou outra voz"
-                else:
-                    classe, motivo = "pouco_sonora", "provável respiração, riso ou ruído"
-                oc.append(Ocorrencia(
-                    "fala_nao_transcrita", classe, round(t0, 2), round(t1, 2),
-                    f"{t1 - t0:.2f}s de som sem palavra (sonoridade {son:.0%})",
-                    round(0.4 + 0.5 * son, 2), "avaliar", motivo))
+        oc += _sons_sem_palavra(onda, voz, a.fim, b.inicio)
+    # e antes da primeira / depois da última palavra: o motor às vezes perde o
+    # começo ou o fim inteiro da fala, e isso também precisa aparecer
+    total = len(voz) * QUADRO
+    if ps:
+        oc += _sons_sem_palavra(onda, voz, 0.0, ps[0].inicio, borda_ini=True)
+        oc += _sons_sem_palavra(onda, voz, ps[-1].fim, total, borda_fim=True)
+    else:
+        oc += _sons_sem_palavra(onda, voz, 0.0, total, borda_ini=True, borda_fim=True)
+    return oc
+
+
+def _sons_sem_palavra(onda: np.ndarray, voz: np.ndarray, t_a: float, t_b: float,
+                      borda_ini: bool = False, borda_fim: bool = False) -> list[Ocorrencia]:
+    """Trechos de voz clara entre t_a e t_b (com 2 quadros de folga junto às palavras)."""
+    i0 = int(t_a / QUADRO) + (0 if borda_ini else 2)
+    i1 = min(len(voz), int(t_b / QUADRO) - (0 if borda_fim else 2))
+    if i1 - i0 < VOZ_MINIMA / QUADRO:
+        return []
+    oc = []
+    trecho = np.concatenate([[False], voz[i0:i1], [False]])
+    bordas = np.flatnonzero(np.diff(trecho.astype(int)))
+    for ini, fim in zip(bordas[::2], bordas[1::2]):
+        if (fim - ini) * QUADRO >= VOZ_MINIMA:
+            t0, t1 = (i0 + ini) * QUADRO, (i0 + fim) * QUADRO
+            son = sonoridade(onda, t0, t1)
+            if son >= 0.6:
+                classe, motivo = "sonora", "provável hesitação omitida ('é', 'ãh'), gaguejo ou outra voz"
+            else:
+                classe, motivo = "pouco_sonora", "provável respiração, riso ou ruído"
+            oc.append(Ocorrencia(
+                "fala_nao_transcrita", classe, round(t0, 2), round(t1, 2),
+                f"{t1 - t0:.2f}s de som sem palavra (sonoridade {son:.0%})",
+                round(0.4 + 0.5 * son, 2), "avaliar", motivo))
     return oc

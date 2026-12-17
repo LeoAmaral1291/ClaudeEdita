@@ -482,6 +482,26 @@ def test_roteiro_alerta_fala_nao_transcrita():
     assert "ALERTA" not in poucas and "♪0.8" in poucas
 
 
+def test_roteiro_alerta_fala_nao_transcrita_no_fim_e_no_comeco():
+    """Voz depois da última palavra (ou antes da primeira) também vira ALERTA:
+    é onde a conclusão do vídeo some sem ninguém perceber."""
+    _, t = fala_sintetica(16)
+    u = len(t.palavras) - 1
+    fim = [{"tipo": "fala_nao_transcrita", "inicio": t.palavras[u].fim + 0.5 + i,
+            "fim": t.palavras[u].fim + 1.4 + i, "depois_da_palavra": u} for i in range(4)]
+    txt = roteiro.texto_roteiro(t, fim)
+    assert txt.splitlines()[4].startswith("ALERTA")
+    assert f"depois de #{u}" in txt and "FIM do vídeo" in txt
+    assert "depois da última palavra: fala não transcrita?" in txt
+    comeco = [{"tipo": "fala_nao_transcrita", "inicio": 0.0, "fim": 3.5, "depois_da_palavra": None}]
+    txt = roteiro.texto_roteiro(t, comeco)
+    assert "antes de #0" in txt and "COMEÇO do vídeo" in txt
+    assert "ALERTA" not in roteiro.texto_roteiro(t, fim[:1])  # pouca voz: sem alarme
+    assert "--motor groq" in txt  # sugere o OUTRO motor
+    t.motor = "groq:whisper-large-v3"
+    assert "--motor whisperx-turbo" in roteiro.texto_roteiro(t, comeco)
+
+
 def test_grade_nao_invade_a_palavra_vizinha():
     """Alinhar o corte ao quadro vai para fora, mas nunca para dentro de outra palavra."""
     fps = 24.0

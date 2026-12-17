@@ -75,9 +75,12 @@ def texto_roteiro(t: Transcricao, marcas: list[dict], correcoes: list | None = N
     ]
     pausas_depois: dict[int, list[str]] = {}
     voz_depois: dict[int, float] = {}
+    voz_antes = 0.0  # som de voz antes da primeira palavra
     for m in marcas:
         k = m.get("depois_da_palavra")
         if k is None:
+            if m["tipo"] == "fala_nao_transcrita":
+                voz_antes += m["fim"] - m["inicio"]
             continue
         if m["tipo"] == "pausa":
             pausas_depois.setdefault(k, []).append(f"⏸{m['fim'] - m['inicio']:.1f}")
@@ -86,8 +89,17 @@ def texto_roteiro(t: Transcricao, marcas: list[dict], correcoes: list | None = N
             voz_depois[k] = voz_depois.get(k, 0.0) + m["fim"] - m["inicio"]
     # muito som de voz entre duas palavras = provavelmente fala que o motor não transcreveu
     alertas = []
+    if ps and voz_antes >= VOZ_SEM_TEXTO_ALERTA:
+        alertas.append(f"- antes de #0 (00:00.0–{_mmss(ps[0].inicio)}): "
+                       f"{voz_antes:.1f}s de voz sem nenhuma palavra transcrita (COMEÇO do vídeo)")
     for k, voz in sorted(voz_depois.items()):
-        if voz < VOZ_SEM_TEXTO_ALERTA or k + 1 >= len(ps):
+        if voz < VOZ_SEM_TEXTO_ALERTA or k >= len(ps):
+            continue
+        if k + 1 >= len(ps):  # depois da última palavra: o FIM da fala pode ter sumido
+            pausas_depois[k] = [f"⚠[{voz:.1f}s de voz depois da última palavra: fala não transcrita?]"]
+            fim = max(m["fim"] for m in marcas if m.get("depois_da_palavra") == k)
+            alertas.append(f"- depois de #{k} ({_mmss(ps[k].fim)}–{_mmss(fim)}): {voz:.1f}s de voz "
+                           "sem nenhuma palavra transcrita (FIM do vídeo; a conclusão pode estar aí)")
             continue
         vao = ps[k + 1].inicio - ps[k].fim
         pausas_depois[k] = [f"⚠[{vao:.1f}s sem texto, {voz:.1f}s com voz: fala não transcrita?]"]
@@ -95,7 +107,8 @@ def texto_roteiro(t: Transcricao, marcas: list[dict], correcoes: list | None = N
                        f"{voz:.1f}s de voz sem nenhuma palavra transcrita")
     if alertas:
         linhas += ["ALERTA: o motor pode ter deixado fala sem transcrever (o roteiro não a mostra).",
-                   "Avise o usuário; transcrever de novo com outro motor (ex.: --motor groq) "
+                   "Avise o usuário; transcrever de novo com outro motor (ex.: "
+                   f"--motor {'whisperx-turbo' if t.motor.startswith('groq') else 'groq'}) "
                    "pode recuperar essa parte.", *alertas, ""]
     k = 0
     for s in t.segmentos:
