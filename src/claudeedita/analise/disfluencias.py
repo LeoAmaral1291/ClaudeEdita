@@ -134,8 +134,8 @@ def detectar(transcricao: Transcricao) -> list[Ocorrencia]:
 
         # --- marcadores de fala: nunca são erro ---
         elif w in MARCADORES:
-            if w == "tá" and not pont:  # "tá exportando" é verbo
-                continue
+            if w in ("tá", "sabe", "olha") and not pont:  # verbo: "tá exportando",
+                continue                                   # "não sabe se valorizar"
             oc.append(Ocorrencia("marcador", w, p.inicio, p.fim, p.texto, 0.8, "manter",
                                  "marcador natural da fala"))
 

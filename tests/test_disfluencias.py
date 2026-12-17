@@ -89,3 +89,13 @@ def test_quebra_no_meio_da_frase():
 
 def test_concordancia_curta_nao_e_tropeco():
     assert _classes("É. É. Era o pessoal", tipo="repeticao") == [("repeticao", "ambigua", "avaliar")]
+
+
+def test_sabe_e_olha_como_verbo_nao_sao_muleta():
+    # "não sabe se valorizar" / "olha o mapa": verbo, não marcador
+    assert _classes("A menina não sabe se valorizar.", tipo="marcador") == []
+    assert _classes("Ele olha o mapa.", tipo="marcador") == []
+    # com pontuação continuam muleta
+    assert _classes("Foi assim, sabe? Difícil.", tipo="marcador") == [
+        ("marcador", "assim", "manter"), ("marcador", "sabe", "manter")]
+    assert _classes("Olha, eu acho.", tipo="marcador") == [("marcador", "olha", "manter")]
