@@ -151,10 +151,10 @@ presuma palavras: o que estiver duvidoso, pergunte.
      exemplo: "e a gente exportando algodão pra eles" volta ao Brasil). Mudança de
      assunto NÃO é conclusão: se a fala muda de tema, pare antes;
    - procure a resposta no roteiro inteiro: muitas vezes a melhor parte vem depois;
-   - GANCHO: abra com a frase mais forte do vídeo. Muitas vezes é a conclusão ("eles tão
-     esperando a parada ficar caótica pra vir aqui comprando tudo a preço de banana"):
-     pode abrir com ela e depois voltar ao começo do raciocínio, desde que a frase faça
-     sentido sozinha. Fora o gancho, mantenha a ordem lógica das ideias;
+   - LINHA DO TEMPO: respeite a ordem em que as coisas foram ditas. O gancho é o começo
+     do raciocínio, na ordem original. Só mude a ordem se o usuário pedir, ou se o
+     trecho tiver começo, meio e fim em qualquer montagem e a troca não mudar o sentido
+     (e diga isso ao usuário). Não é regra abrir com a conclusão;
    - ARGUMENTO ANTES DE ILUSTRAÇÃO: comparações, exemplos e histórias (a festa, o amigo
      "fim de night") só entram se o argumento não ficar claro sem eles. Se o raciocínio
      se sustenta sozinho, corte a ilustração, por mais divertida que seja. Vídeo curto e
