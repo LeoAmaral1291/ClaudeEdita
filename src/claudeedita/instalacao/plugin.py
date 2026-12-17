@@ -151,8 +151,17 @@ presuma palavras: o que estiver duvidoso, pergunte.
      exemplo: "e a gente exportando algodão pra eles" volta ao Brasil). Mudança de
      assunto NÃO é conclusão: se a fala muda de tema, pare antes;
    - procure a resposta no roteiro inteiro: muitas vezes a melhor parte vem depois;
-   - mantenha a ordem lógica das ideias; mude a ordem original só se a pessoa não
-     perder o sentido.
+   - GANCHO: abra com a frase mais forte do vídeo. Muitas vezes é a conclusão ("eles tão
+     esperando a parada ficar caótica pra vir aqui comprando tudo a preço de banana"):
+     pode abrir com ela e depois voltar ao começo do raciocínio, desde que a frase faça
+     sentido sozinha. Fora o gancho, mantenha a ordem lógica das ideias;
+   - ARGUMENTO ANTES DE ILUSTRAÇÃO: comparações, exemplos e histórias (a festa, o amigo
+     "fim de night") só entram se o argumento não ficar claro sem eles. Se o raciocínio
+     se sustenta sozinho, corte a ilustração, por mais divertida que seja. Vídeo curto e
+     denso é melhor que vídeo longo e completo;
+   - não tire a frase que liga uma ideia à outra (o "porquê", ex.: "quanto mais o Brasil
+     se ferrar, melhor pra eles"): sem ela o vídeo pula. Se ela estiver duvidosa,
+     pergunte; não a troque por um atalho.
 6. Estilo ENXUTO (padrão; o usuário pode pedir "natural"):
    - tire muletas ("né", "tipo", "tá", "assim", "então" de apoio), gaguejos ("eles não,
      eles não queriam" → "eles não queriam"), repetições, reformulações ("burgueses, né?
