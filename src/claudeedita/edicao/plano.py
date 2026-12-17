@@ -235,8 +235,7 @@ def calcular(t: Transcricao, onda: np.ndarray, ed: dict, marcas: list[dict] | No
             plano.erros.append(f"a correção #{c.de}–#{c.ate} (\"{c.texto}\") precisa entrar "
                                "inteira ou ficar inteira de fora")
         elif dentro:
-            plano.correcoes_usadas.append(
-                f"#{c.de}–#{c.ate}: \"{c.original}\" → \"{c.texto}\" ({c.tipo}, {c.quando})")
+            plano.correcoes_usadas.append(c.descrever())
     confirmadas = mduvidas.cobertas(correcoes)
     for d in mduvidas.detectar(ps):
         usadas_d = [w for w in range(d.de, d.ate + 1) if w in usadas and w not in confirmadas]

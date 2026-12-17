@@ -110,6 +110,15 @@ class Correcao:
     quando: str
 
 
+    def descrever(self) -> str:
+        """Linha para o roteiro e o plano: o que o motor ouviu e o que o usuário disse."""
+        if self.tipo == "confirmação":
+            return (f"#{self.de}–#{self.ate}: \"{self.original}\" confirmado pelo usuário "
+                    f"({self.quando})")
+        return (f"#{self.de}–#{self.ate}: \"{self.original}\" → \"{self.texto}\" "
+                f"(corrigido pelo usuário, {self.quando})")
+
+
 def arquivo(trabalho: Path) -> Path:
     return trabalho / "correcoes.json"
 
