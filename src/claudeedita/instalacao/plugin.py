@@ -92,7 +92,7 @@ ClaudeEdita instalado em `{pasta}`. Os projetos ficam em `{pasta_projetos}`.
    Se notar repetições ou hesitações, apenas aponte onde estão; nada é removido sem a
    decisão do usuário.
 5. Este comando só transcreve: não corte, não edite e não gere vídeo aqui. Para
-   montar o vídeo vertical, o usuário usa /claudeedita:editar.
+   montar o vídeo editado, o usuário usa /claudeedita:editar.
    Nunca mova, renomeie ou altere o vídeo original.
 6. Se falhar, mostre a mensagem e sugira rodar /claudeedita:diagnostico.
 
@@ -100,8 +100,8 @@ ClaudeEdita instalado em `{pasta}`. Os projetos ficam em `{pasta_projetos}`.
 
 EDITAR = """\
 ---
-description: Edita um vídeo horizontal em UM vídeo vertical 9:16 (30–90 s) que responde à pergunta central do vídeo; o Claude edita como um bom editor humano e o usuário aprova a prévia antes do final
-argument-hint: "<caminho do vídeo ou pasta do projeto> [o que o usuário quer destacar] [natural]"
+description: Edita um vídeo em UM vídeo curto (30–90 s), vertical 9:16 seguindo o rosto ou horizontal 16:9 sem rastreio, que responde à pergunta central do vídeo; o Claude edita como um bom editor humano e o usuário aprova a prévia antes do final
+argument-hint: "<caminho do vídeo ou pasta do projeto> [o que o usuário quer destacar] [horizontal] [natural]"
 ---
 Pedido: $ARGUMENTS
 
@@ -135,7 +135,10 @@ presuma palavras: o que estiver duvidoso, pergunte.
      que não faça sentido no contexto (nome, conceito, número): mostre o texto do motor e
      pergunte o que foi dito de verdade. Não sugira a resposta como se fosse certa;
    - se houver ALERTA de fala não transcrita, diga onde fica e que essa parte não aparece
-     no roteiro (ele pode querer `preparar "<vídeo>" --motor groq`, se tiver chave).
+     no roteiro (ele pode querer `preparar "<vídeo>" --motor groq`, se tiver chave);
+   - o FORMATO, se o pedido não disse: vertical 9:16 com o quadro seguindo o rosto
+     (padrão) ou horizontal 16:9 com o quadro inteiro, sem rastreio. A edição é a mesma
+     nos dois; muda só o quadro.
    Espere a resposta. Para cada palavra que ele esclarecer, rode
    `corrigir "<projeto>" --de N --ate M --texto "o que foi dito"` (ou `--confirmar`, se o
    texto já estava certo). Isso muda só o texto de referência, nunca o áudio, e fica
@@ -170,6 +173,7 @@ presuma palavras: o que estiver duvidoso, pergunte.
    {{"titulo": "frase curta sobre o tema",
      "pergunta": "a pergunta central em uma frase",
      "estilo": "enxuto",
+     "formato": "vertical",
      "trechos": [
        {{"de": 6, "ate": 43, "papel": "gancho", "motivo": "por que este trecho abre"}},
        {{"de": 100, "ate": 131, "papel": "pergunta", "motivo": "..."}},
@@ -179,6 +183,8 @@ presuma palavras: o que estiver duvidoso, pergunte.
        {{"de": 311, "ate": 328, "papel": "conclusão", "motivo": "retoma a pergunta"}}
      ]}}
    ```
+   - "formato": "vertical" (padrão, 9:16 seguindo o rosto) ou "horizontal" (16:9, o
+     quadro inteiro, sem recorte nem rastreio).
    - "de" e "ate" são números de palavra do roteiro (inclusive). A ordem da lista é a
      ordem do vídeo. Um texto corrigido `«…»` entra inteiro ou fica inteiro de fora.
    - Duração total de 30 a 90 s: a que a história pedir, sem encher. Qualidade vale
@@ -190,7 +196,8 @@ presuma palavras: o que estiver duvidoso, pergunte.
    Se o plano avisar "som sem palavra" numa borda, é provavelmente uma palavra que o
    motor não escreveu: ela entra no corte, e a escuta da prévia diz qual era.
 9. Rode `previa "<projeto>"` (alguns minutos) e abra a imagem
-   `<projeto>/saida/previa_quadros.jpg` para conferir o enquadramento (rosto no quadro).
+   `<projeto>/saida/previa_quadros.jpg` para conferir o enquadramento (no vertical, o
+   rosto no quadro; no horizontal, o quadro é o original inteiro).
    O editor "ouve" a prévia (transcreve de novo, no computador) e compara com o plano:
    - "corte acertado": havia som a mais na borda de um corte (ex.: um "aham" de outra
      pessoa) e o corte foi para o silêncio antes dele; conte isso ao usuário;
@@ -203,13 +210,15 @@ presuma palavras: o que estiver duvidoso, pergunte.
     - o TEXTO FALADO NO VÍDEO exatamente como o `plano` mostrou (sem corrigir nada);
     - as correções de transcrição usadas, "O QUE SAI DO ORIGINAL", os cortes acertados
       pela escuta e os avisos que restarem;
-    - o caminho de `saida/previa_9x16.mp4` para ele assistir.
+    - o caminho da prévia para ele assistir (`saida/previa_9x16.mp4` no vertical,
+      `saida/previa_16x9.mp4` no horizontal; a saída do `previa` mostra qual).
     Pergunte se aprova ou o que quer mudar.
 11. Ajustes: edite o edicao.json, rode `plano` e `previa` de novo (o rosto já analisado
     não é refeito) e mostre de novo.
 12. SÓ depois de o usuário aprovar a prévia de forma explícita, rode `exportar "<projeto>"`
-    e informe o caminho do vídeo final (1080x1920). Se o editor disser que o plano mudou
-    depois da prévia, gere a prévia de novo e peça aprovação outra vez.
+    e informe o caminho do vídeo final (1080x1920 no vertical, 1920x1080 no horizontal).
+    Se o editor disser que o plano mudou depois da prévia, gere a prévia de novo e peça
+    aprovação outra vez.
 
 ## Regras
 - Nunca mova, renomeie ou altere o vídeo original (o editor só o lê).
@@ -222,7 +231,7 @@ presuma palavras: o que estiver duvidoso, pergunte.
 
 EXPORTAR = """\
 ---
-description: Gera o vídeo vertical final (1080x1920) de um projeto cuja prévia o usuário já aprovou
+description: Gera o vídeo final (1080x1920 vertical ou 1920x1080 horizontal) de um projeto cuja prévia o usuário já aprovou
 argument-hint: "[pasta do projeto]"
 ---
 Pedido: $ARGUMENTS
@@ -231,7 +240,7 @@ ClaudeEdita instalado em `{pasta}`. Os projetos ficam em `{pasta_projetos}`.
 
 1. Confirme que o usuário aprovou a prévia deste projeto NESTA conversa. Se não
    aprovou (ou você não sabe qual prévia ele viu), mostre o caminho da prévia
-   (`saida/previa_9x16.mp4`) e pergunte antes de continuar.
+   (`saida/previa_9x16.mp4` ou `saida/previa_16x9.mp4`) e pergunte antes de continuar.
 2. Execute UM comando (sem pasta, o editor usa o projeto mais recente):
    - Git Bash: `"{lancador_posix}" exportar "<projeto>"`
    - PowerShell: `& "{lancador}" exportar "<projeto>"`

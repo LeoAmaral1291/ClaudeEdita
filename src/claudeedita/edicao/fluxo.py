@@ -115,9 +115,9 @@ def conferir_plano(p: Projeto) -> mplano.Plano:
     return _plano(p)[0]
 
 
-def _nome_final(titulo: str) -> str:
+def _nome_final(titulo: str, sufixo: str = "9x16") -> str:
     base = re.sub(r"[^\w-]+", "_", titulo.strip())[:50].strip("_") or "video"
-    return f"{base}_9x16.mp4"
+    return f"{base}_{sufixo}.mp4"
 
 
 def _conferir_original(p: Projeto) -> None:
@@ -147,8 +147,9 @@ def previa(p: Projeto, avisar=print, ouvir: bool = True) -> render.Resultado:
     pl, t, onda, correcoes = _plano(p)
     if not pl.ok:
         raise ErroFluxo("o plano tem falhas:\n" + "\n".join(f"FALHA {e}" for e in pl.erros))
-    destino = p.caminho_seguro("saida/previa_9x16.mp4")
-    res = _renderizar(p, pl, render.PREVIA, destino, avisar)
+    perfil = render.perfis(pl.formato)[0]
+    destino = p.caminho_seguro(f"saida/previa_{perfil.sufixo}.mp4")
+    res = _renderizar(p, pl, perfil, destino, avisar)
     esc = None
     if ouvir:
         vis = duvidas.textos(t.palavras, correcoes)
@@ -160,7 +161,7 @@ def previa(p: Projeto, avisar=print, ouvir: bool = True) -> render.Resultado:
                 avisar(f"  acertando o corte {'depois' if a.lado == 'fim' else 'antes'} de "
                        f"#{a.palavra}: tinha \"{a.ouvido}\" a mais")
             pl = _plano(p)[0]
-            res = _renderizar(p, pl, render.PREVIA, destino, avisar)
+            res = _renderizar(p, pl, perfil, destino, avisar)
             esc2 = escuta.ouvir(destino, pl, res.mapa, res.fps, vis, cort, avisar)
             esc2.avisos += [f"ainda há \"{a.ouvido}\" na borda de #{a.palavra}: ouça"
                             for a in esc2.novos]
@@ -171,6 +172,7 @@ def previa(p: Projeto, avisar=print, ouvir: bool = True) -> render.Resultado:
     res.segundos = time.perf_counter() - comeco  # tudo: montagem, escuta e acertos
     (p.saida / "previa.json").write_text(json.dumps({
         "plano": render.assinatura(pl), "duracao": round(res.duracao, 2),
+        "formato": pl.formato, "arquivo": destino.name,
         "criada": datetime.now().isoformat(timespec="seconds"),
         "escuta": None if esc is None else {
             "ouviu": esc.ouviu, "motor": esc.motor, "avisos": esc.avisos, "ouvido": esc.infos,
@@ -178,7 +180,7 @@ def previa(p: Projeto, avisar=print, ouvir: bool = True) -> render.Resultado:
         encoding="utf-8")
     try:
         render.folha_de_quadros(destino, p.caminho_seguro("saida/previa_quadros.jpg"),
-                                res.duracao)
+                                res.duracao, vertical=perfil.vertical)
     except Exception as e:  # a prévia está pronta; só a imagem de conferência falhou
         avisar(f"AVISO não consegui gerar a folha de quadros ({type(e).__name__}); "
                "confira o enquadramento assistindo à prévia")
@@ -199,8 +201,9 @@ def exportar(p: Projeto, avisar=print) -> render.Resultado:
     if feita.get("plano") != render.assinatura(pl):
         raise ErroFluxo("o plano mudou depois da última prévia. Gere uma prévia nova e peça a "
                         "aprovação do usuário antes de exportar.")
-    destino = p.caminho_seguro(f"saida/{_nome_final(pl.titulo)}")
-    res = _renderizar(p, pl, render.FINAL, destino, avisar)
+    perfil = render.perfis(pl.formato)[1]
+    destino = p.caminho_seguro(f"saida/{_nome_final(pl.titulo, perfil.sufixo)}")
+    res = _renderizar(p, pl, perfil, destino, avisar)
     _conferir_original(p)
     return res
 

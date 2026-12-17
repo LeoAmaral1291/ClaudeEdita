@@ -1,4 +1,7 @@
-"""Etapas 3b e 4: monta o vídeo 9:16 (prévia leve ou final) com o FFmpeg.
+"""Etapas 3b e 4: monta o vídeo (prévia leve ou final) com o FFmpeg.
+
+Formato vertical (padrão): 9:16 com o quadro seguindo o rosto. Formato horizontal:
+a mesma edição em 16:9, com o quadro inteiro, sem recorte nem rastreio.
 
 Uma única passada do FFmpeg:
 - cada pedaço do plano é lido direto do original (que só é LIDO, nunca escrito),
@@ -41,10 +44,22 @@ class Perfil:
     preset: str
     crf: int
     audio_kbps: int
+    vertical: bool = True  # False: o plano inteiro (16:9), sem recorte nem rastreio do rosto
+
+    @property
+    def sufixo(self) -> str:
+        return "9x16" if self.vertical else "16x9"
 
 
 PREVIA = Perfil("previa", 540, 960, 30, "veryfast", 28, 96)
 FINAL = Perfil("final", 1080, 1920, 60, "medium", 18, 192)
+PREVIA_H = Perfil("previa", 960, 540, 30, "veryfast", 28, 96, vertical=False)
+FINAL_H = Perfil("final", 1920, 1080, 60, "medium", 18, 192, vertical=False)
+
+
+def perfis(formato: str) -> tuple[Perfil, Perfil]:
+    """(prévia, final) do formato escolhido no plano."""
+    return (PREVIA_H, FINAL_H) if formato == "horizontal" else (PREVIA, FINAL)
 
 
 class ErroRender(RuntimeError):
@@ -54,6 +69,8 @@ class ErroRender(RuntimeError):
 def assinatura(plano: Plano) -> str:
     """Identifica os cortes do plano (o texto do motivo não conta)."""
     cortes = [[p.de, p.ate, p.inicio, p.fim] for p in plano.pedacos]
+    if getattr(plano, "formato", "vertical") != "vertical":  # trocar o formato pede prévia nova
+        cortes.append(plano.formato)
     return hashlib.sha256(json.dumps(cortes).encode()).hexdigest()
 
 
@@ -115,9 +132,14 @@ def montar_comando(original: Path, fonte: rosto.Fonte, pedacos: list[tuple[float
                       f"afade=t=in:d={FADE},afade=t=out:st={max(dur - FADE, 0):.4f}:d={FADE}[a{i}]")
         pares += f"[v{i}][a{i}]"
     partes.append(f"{pares}concat=n={len(pedacos)}:v=1:a=1[vc][ac]")
-    partes.append(f"[vc]sendcmd=f={arquivo_cmd},crop@quadro=w={cw}:h={ch}:x={x0}:y={y0},"
-                  f"scale={perfil.largura}:{perfil.altura}:flags=lanczos,setsar=1,"
-                  f"format=yuv420p[vo]")
+    if perfil.vertical:
+        partes.append(f"[vc]sendcmd=f={arquivo_cmd},crop@quadro=w={cw}:h={ch}:x={x0}:y={y0},"
+                      f"scale={perfil.largura}:{perfil.altura}:flags=lanczos,setsar=1,"
+                      f"format=yuv420p[vo]")
+    else:  # horizontal: o quadro inteiro, com faixas se o original não for 16:9
+        w, h = perfil.largura, perfil.altura
+        partes.append(f"[vc]scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                      f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[vo]")
     partes.append("[ac]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[ao]")
     cmd += ["-filter_complex", ";".join(partes), "-map", "[vo]", "-map", "[ao]",
             "-c:v", "libx264", "-preset", perfil.preset, "-crf", str(perfil.crf),
@@ -159,14 +181,16 @@ def conferir_saida(arq: Path, perfil: Perfil, duracao: float) -> list[str]:
     return erros
 
 
-def folha_de_quadros(video: Path, destino: Path, duracao: float, n: int = 12) -> None:
+def folha_de_quadros(video: Path, destino: Path, duracao: float, n: int = 12,
+                     vertical: bool = True) -> None:
     """12 quadros do vídeo numa imagem (o Claude olha o enquadramento por ela)."""
-    cols = 6
+    cols = 6 if vertical else 4
+    tam = "180:320" if vertical else "320:180"
     linhas = (n + cols - 1) // cols
     passo = max(duracao / n, 0.1)
     subprocess.run(
         ["ffmpeg", "-y", "-v", "error", "-nostdin", "-i", str(video), "-vf",
-         f"fps=1/{passo:.3f},scale=180:320,tile={cols}x{linhas}:padding=4:color=white",
+         f"fps=1/{passo:.3f},scale={tam},tile={cols}x{linhas}:padding=4:color=white",
          "-frames:v", "1", "-q:v", "4", str(destino)],
         check=True, capture_output=True, **rosto._sem_janela())
 
@@ -212,17 +236,20 @@ def renderizar(original: Path, plano: Plano, perfil: Perfil, trabalho: Path, des
     duracao = sum(quadros(b - a, fps) for a, b in pedacos) / fps
     cw, _ch = rosto.recorte_9x16(fonte)
 
-    an = rosto.Analisador(original, fonte, trabalho / "rostos.json")
-    if an.aviso:
-        avisar(f"AVISO {an.aviso}: o quadro 9:16 fica no centro do vídeo")
-    elif cw < fonte.largura:
-        avisar("  procurando o rosto nos trechos usados…")
-        an.analisar(_com_vaos(pedacos), lambda f: avisar(f"  rosto: {f:.0%}"))
-    xs = an.trajetoria(pedacos, fps, cw) if cw < fonte.largura else []
-    if not xs:
-        xs = [(fonte.largura - cw) // 2]
+    an = None
+    xs = [0]
     arquivo_cmd = f"recorte_{perfil.nome}.cmd"
-    (trabalho / arquivo_cmd).write_text(rosto.comandos_recorte(xs, fps), encoding="utf-8")
+    if perfil.vertical:
+        an = rosto.Analisador(original, fonte, trabalho / "rostos.json")
+        if an.aviso:
+            avisar(f"AVISO {an.aviso}: o quadro 9:16 fica no centro do vídeo")
+        elif cw < fonte.largura:
+            avisar("  procurando o rosto nos trechos usados…")
+            an.analisar(_com_vaos(pedacos), lambda f: avisar(f"  rosto: {f:.0%}"))
+        xs = an.trajetoria(pedacos, fps, cw) if cw < fonte.largura else []
+        if not xs:
+            xs = [(fonte.largura - cw) // 2]
+        (trabalho / arquivo_cmd).write_text(rosto.comandos_recorte(xs, fps), encoding="utf-8")
 
     temp = destino.with_name(destino.stem + ".parcial.mp4")
     cmd = montar_comando(original, fonte, pedacos, perfil, xs[0], temp, arquivo_cmd)
@@ -236,6 +263,9 @@ def renderizar(original: Path, plano: Plano, perfil: Perfil, trabalho: Path, des
     finally:
         if temp.exists():
             temp.unlink()
+    if not perfil.vertical:
+        resumo = "horizontal: o quadro inteiro, sem recorte nem rastreio do rosto"
+        return Resultado(destino, duracao, resumo, time.perf_counter() - inicio, mapa, fps)
     frac, cenas = an.resumo_rostos(pedacos)
     if an.aviso:
         resumo = f"sem rastreio ({an.aviso}): quadro central"

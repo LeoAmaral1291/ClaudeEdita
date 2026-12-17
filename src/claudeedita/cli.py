@@ -183,7 +183,7 @@ def cmd_projetos(args) -> int:
 
     itens = fluxo.listar(Path(args.pasta_projetos) if args.pasta_projetos else None)
     for pasta, dados in itens[:20]:
-        final = sorted(pasta.glob("saida/*_9x16.mp4"))
+        final = sorted(pasta.glob("saida/*_9x16.mp4")) + sorted(pasta.glob("saida/*_16x9.mp4"))
         estado = ("final pronto" if any("previa" not in f.name for f in final)
                   else "prévia feita" if (pasta / "saida" / "previa.json").is_file()
                   else "plano escrito" if (pasta / "trabalho" / "edicao.json").is_file()

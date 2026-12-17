@@ -865,3 +865,58 @@ def test_previa_ouve_acerta_o_corte_e_exporta_o_mesmo_plano(projeto_sintetico, m
     assert feita["escuta"]["cortes_acertados"] == 1
     assert feita["plano"] == render.assinatura(fluxo.conferir_plano(p))  # exportar aceita
     escuta.arquivo(p.trabalho).unlink()
+
+
+# --- formato horizontal: a mesma edição, 16:9, sem rastreio (17/12) ---
+
+def test_formato_horizontal_e_validado_e_mantem_as_regras(fala):
+    onda, t = fala
+    edj = {"pergunta": "x", "formato": "horizontal", "trechos": [{"de": 16, "ate": 100}]}
+    h = plano.calcular(t, onda, edj)
+    v = plano.calcular(t, onda, dict(edj, formato="vertical"))
+    assert h.formato == "horizontal" and plano.calcular(t, onda, {"trechos": [{"de": 16, "ate": 100}]}).formato == "vertical"
+    # mesma edição: mesmos cortes, mesmas pausas; só a assinatura muda (pede prévia nova)
+    assert [(p.de, p.ate, p.inicio, p.fim) for p in h.pedacos] == \
+        [(p.de, p.ate, p.inicio, p.fim) for p in v.pedacos]
+    assert render.assinatura(h) != render.assinatura(v)
+    assert "Formato: horizontal 16:9" in plano.resumo(h)
+
+
+@pytest.mark.parametrize("valor", ["quadrado", 16, None])
+def test_formato_invalido(tmp_path, valor):
+    arq = tmp_path / "edicao.json"
+    arq.write_text(json.dumps({"formato": valor, "trechos": [{"de": 0, "ate": 3}]}),
+                   encoding="utf-8")
+    with pytest.raises(plano.PlanoInvalido, match="formato"):
+        plano.ler_edicao(arq, 10)
+
+
+@precisa_ffmpeg
+def test_previa_e_final_horizontal_sem_rastreio(projeto_sintetico, monkeypatch):
+    p = projeto_sintetico
+    antes = _hash(p.original)
+    (p.trabalho / "edicao.json").write_text(json.dumps(
+        {"titulo": "Horizontal", "pergunta": "x", "formato": "horizontal",
+         "trechos": [{"de": 0, "ate": 40}, {"de": 48, "ate": 100}]}), encoding="utf-8")
+
+    def nao_rastreia(*a, **k):
+        raise AssertionError("o horizontal não procura rosto")
+
+    monkeypatch.setattr(rosto.Analisador, "analisar", nao_rastreia)
+    res = fluxo.previa(p, avisar=lambda m: None)
+    assert res.arquivo.name == "previa_16x9.mp4" and "sem recorte" in res.rosto
+    f = rosto.sondar(res.arquivo)
+    assert (f.largura, f.altura) == (960, 540) and abs(f.duracao - res.duracao) < 0.15
+    feita = json.loads((p.saida / "previa.json").read_text(encoding="utf-8"))
+    assert feita["formato"] == "horizontal"
+    final = fluxo.exportar(p, avisar=lambda m: None)
+    assert final.arquivo.name == "Horizontal_16x9.mp4"
+    g = rosto.sondar(final.arquivo)
+    assert (g.largura, g.altura) == (1920, 1080)
+    assert _hash(p.original) == antes
+    # trocar para vertical depois da prévia horizontal: o final é recusado
+    ed = json.loads((p.trabalho / "edicao.json").read_text(encoding="utf-8"))
+    (p.trabalho / "edicao.json").write_text(json.dumps(dict(ed, formato="vertical")),
+                                            encoding="utf-8")
+    with pytest.raises(fluxo.ErroFluxo, match="mudou"):
+        fluxo.exportar(p, avisar=lambda m: None)

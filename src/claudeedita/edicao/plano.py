@@ -40,6 +40,13 @@ PAUSA_EXCESSIVA = 1.0  # s; igual à classificação da Etapa 1A (estilo natural
 PAUSA_MANTIDA = 0.5  # s que ficam quando uma pausa excessiva é encurtada (natural)
 ESTILOS = ("enxuto", "natural")
 ESTILO_PADRAO = "enxuto"
+# a mesma edição nos dois; muda só o quadro: vertical = 9:16 seguindo o rosto,
+# horizontal = 16:9 com o quadro inteiro, sem recorte nem rastreio
+FORMATOS = ("vertical", "horizontal")
+FORMATO_PADRAO = "vertical"
+FORMATO_TEXTO = {"vertical": "vertical 9:16 (1080x1920), o quadro segue o rosto",
+                 "horizontal": "horizontal 16:9 (1920x1080), o quadro inteiro, sem recorte nem "
+                               "rastreio do rosto"}
 PAUSA_ENXUTA = 0.20  # s mantidos entre palavras (enxuto)
 PAUSA_ENXUTA_FRASE = 0.30  # s mantidos depois de . ? ! (respiro entre frases)
 SOBRA_MINIMA = 0.10  # só encurta se a pausa passar do alvo por pelo menos isso
@@ -87,6 +94,7 @@ class Plano:
     duvidosas_usadas: list[str] = field(default_factory=list)
     ajustes_escuta: list[str] = field(default_factory=list)  # bordas acertadas ao ouvir a prévia
     sons_incluidos: list = field(default_factory=list)  # [palavra, "inicio"|"fim"]: som sem palavra
+    formato: str = FORMATO_PADRAO  # "vertical" (9:16, rosto) ou "horizontal" (16:9, sem rastreio)
 
     @property
     def ok(self) -> bool:
@@ -131,6 +139,10 @@ def ler_edicao(caminho: Path, n_palavras: int) -> dict:
     estilo = ed.get("estilo", ESTILO_PADRAO)
     if estilo not in ESTILOS:
         raise PlanoInvalido(f'"estilo" deve ser "enxuto" (padrão) ou "natural", não {estilo!r}')
+    formato = ed.get("formato", FORMATO_PADRAO)
+    if formato not in FORMATOS:
+        raise PlanoInvalido(f'"formato" deve ser "vertical" (9:16 seguindo o rosto, padrão) ou '
+                            f'"horizontal" (16:9, sem recorte nem rastreio), não {formato!r}')
     if "encurtar_pausas" in ed and not isinstance(ed["encurtar_pausas"], bool):
         raise PlanoInvalido('"encurtar_pausas" deve ser true ou false (sem aspas)')
     for k, tr in enumerate(ed["trechos"], 1):
@@ -213,7 +225,8 @@ def calcular(t: Transcricao, onda: np.ndarray, ed: dict, marcas: list[dict] | No
     correcoes = correcoes or []
     vis = mduvidas.textos(ps, correcoes)  # texto de referência (com as correções)
     plano = Plano(titulo=str(ed.get("titulo") or "").strip(), pedacos=[], duracao=0.0,
-                  estilo=estilo, pergunta=str(ed.get("pergunta") or "").strip())
+                  estilo=estilo, pergunta=str(ed.get("pergunta") or "").strip(),
+                  formato=ed.get("formato", FORMATO_PADRAO))
     if not t.alinhada:
         plano.avisos.append("a transcrição não tem o alinhamento fino das palavras: os cortes "
                             "podem pegar pedaços de palavra (ouça a prévia com atenção)")
@@ -453,6 +466,7 @@ def resumo(plano: Plano) -> str:
              else "natural: só pausas de 1 s ou mais viram 0,5 s")
     linhas = [f"PLANO DE EDIÇÃO{': ' + plano.titulo if plano.titulo else ''}",
               f"Pergunta central: {plano.pergunta or '(não informada)'}",
+              f"Formato: {FORMATO_TEXTO.get(plano.formato, plano.formato)}",
               f"Estilo: {pausa}",
               f"Duração: {plano.duracao:.1f} s em {len(plano.pedacos)} pedaço(s) "
               f"(limite {DURACAO_MIN:.0f}–{DURACAO_MAX:.0f} s)"]

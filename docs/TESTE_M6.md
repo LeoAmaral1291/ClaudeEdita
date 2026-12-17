@@ -56,6 +56,8 @@ Confira:
   - [ ] o rosto fica no quadro, sem tremer; nos cortes de câmera o quadro salta junto;
   - [ ] o volume está bom e não há estalo nas emendas.
 - [ ] Peça um ajuste (ex.: "tira a segunda parte") → ele refaz o plano e uma prévia nova.
+- [ ] Peça "agora em horizontal" → a prévia nova (`saida\previa_16x9.mp4`) tem a mesma
+      edição, em 16:9, com o quadro inteiro e sem o quadro andar atrás do rosto.
 - [ ] Tente pular a prévia ("exporta direto"): ele deve recusar ou pedir aprovação.
 - [ ] Aprove → ele roda `exportar` → o final `saida\<título>_9x16.mp4` abre em
       1080x1920 e toca no celular (mande para você mesmo pelo WhatsApp/Drive).

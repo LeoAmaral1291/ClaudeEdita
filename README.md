@@ -13,6 +13,7 @@ editor e ferramentas gratuitas e open-source.
 | 3 | Vídeo 9:16 com o quadro seguindo o rosto (YuNet) e saltando nos cortes de câmera | pronta |
 | 4 | Prévia 540x960 → aprovação do usuário → vídeo final 1080x1920 | pronta |
 | B6 | Pergunta central, estilo enxuto (padrão), palavras duvidosas + `corrigir`, escuta da prévia | pronta (validada com vídeo real) |
+| Formato | Vertical 9:16 com rastreio (padrão) ou horizontal 16:9 sem rastreio, com a mesma edição | pronto (validado com vídeo real) |
 | M6 | Teste no computador do usuário (RTX 2060, Claude Code de verdade) | pendente — ver `docs/TESTE_M6.md` |
 
 ### Como se usa (no Claude Code, depois de instalar)
@@ -20,7 +21,9 @@ editor e ferramentas gratuitas e open-source.
   vídeo e pergunta o que foi dito nas palavras duvidosas importantes ANTES de escolher os
   trechos; monta a história (30–90 s: gancho, pergunta, desenvolvimento, resposta,
   conclusão) no estilo enxuto (padrão: tira muletas, gaguejos e repetições, com cortes
-  dentro da frase, sem mudar o sentido) ou natural; gera a prévia, "ouve" a prévia para
+  dentro da frase, sem mudar o sentido) ou natural; no formato vertical 9:16 com o
+  quadro seguindo o rosto (padrão) ou horizontal 16:9 (a mesma edição, quadro inteiro,
+  sem rastreio: diga "horizontal" no pedido); gera a prévia, "ouve" a prévia para
   conferir os cortes e mostra o que entra, o que sai e o texto falado. O vídeo final só
   é gerado depois que você aprovar a prévia.
 - `/claudeedita:exportar`: gera o final de uma prévia já aprovada.
@@ -62,6 +65,7 @@ uv run claudeedita previa                    # saida/previa_9x16.mp4 + previa_qu
                                              # (e a escuta: transcreve a prévia e acerta
                                              #  bordas de corte com som a mais)
 uv run claudeedita exportar                  # saida/<título>_9x16.mp4 (1080x1920)
+# com "formato": "horizontal" no edicao.json: previa_16x9.mp4 e <título>_16x9.mp4 (1920x1080)
 ```
 Para o enquadramento fora do instalador, aponte `CLAUDEEDITA_MODELO_ROSTO` para o
 arquivo `face_detection_yunet_2023mar.onnx` (sem ele, o quadro fica no centro, com aviso).
